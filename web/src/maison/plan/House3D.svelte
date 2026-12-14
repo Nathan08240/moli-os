@@ -3,8 +3,9 @@
   import { hub, value, deviceKind, isOn, isFixture, doorOpen, leak, motion } from '../lib/home.svelte.js';
   import { t } from '../../lib/i18n.svelte.js';
 
-  /** The drawn house in 3D (three.js, loaded on demand), alive like the plan. */
-  let { plan, floorId, skin, keep = () => true, ontap = () => {} } = $props();
+  /** The drawn house in 3D (three.js, loaded on demand), alive like the plan.
+   *  `fallback`: what to show instead when the screen cannot draw in 3D. */
+  let { plan, floorId, skin, keep = () => true, ontap = () => {}, fallback = null } = $props();
 
   let host = $state(null);
   let scene = $state(null);
@@ -77,7 +78,9 @@
 
 <div class="house3d" style="background:{skin.bg}">
   <div class="host" bind:this={host}></div>
-  {#if failed}
+  {#if failed && fallback}
+    <div class="host">{@render fallback()}</div>
+  {:else if failed}
     <p class="failed">{t('maison.plan3d.indisponible', { reason: failed })}</p>
   {:else if !scene}
     <p class="loading">{t('maison.plan3d.construction')}</p>
