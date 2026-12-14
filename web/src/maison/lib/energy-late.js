@@ -5,10 +5,12 @@
 
 const LATE_ROLES = ['grid', 'total', 'gas'];
 
-/** Nothing measured live: no supplier's meter read now, no power point. */
+/** Nothing measured live: no supplier's meter read now, no power point on a
+ *  meter of the whole home (a plug measuring one appliance tells nothing of
+ *  the house's « now » or « today »). */
 export function noLiveMeasure(summary) {
   if (!summary) return false;
-  return !summary.live && !(summary.meters ?? []).some((m) => m.power);
+  return !summary.live && !(summary.meters ?? []).some((m) => m.power && LATE_ROLES.includes(m.role));
 }
 
 /** A house shown by its last day known: the server says its electricity is

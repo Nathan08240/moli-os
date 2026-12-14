@@ -32,6 +32,9 @@ test('a house without a live measure is told apart', () => {
   assert.equal(noLiveMeasure({ meters: [{ role: 'grid', history: true }] }), true);
   assert.equal(noLiveMeasure({ live: { point: 'a/b' }, meters: [] }), false);
   assert.equal(noLiveMeasure({ meters: [{ role: 'total', power: 'z2m:x/power' }] }), false);
+  // A plug measuring one appliance is no live measure of the house.
+  const plug = { role: 'appliance', power: 'tuya:x/cur_power' };
+  assert.equal(noLiveMeasure({ meters: [{ role: 'grid', history: true }, plug] }), true);
 });
 
 test('a house is shown by its last day only when the server says its electricity is late', () => {
