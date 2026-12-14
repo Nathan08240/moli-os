@@ -3,6 +3,7 @@
   import { home, hub, value, isOn, readPref } from '../lib/home.svelte.js';
   import { energy, useEnergy, euros, kwh, power, watts, liveLook } from '../lib/energy-live.svelte.js';
   import { todayByHour } from '../lib/energy-advice.js';
+  import { lateHouse, lastDay, vsUsual, usualFrac, hoursOf } from '../lib/energy-late.js';
   import { weatherOf } from '../lib/icons.js';
   import { choosePhotoLayout } from '../lib/photo-layout.js';
   import { SKINS } from '../plan/skins.js';
@@ -31,7 +32,8 @@
       .then((p) => (plan = p ?? { floors: [] }))
       .catch(() => (plan = { floors: [] }));
     const hours = () =>
-      fetch('/api/energy/series?step=hour&count=24')
+      // Three days: a meter a day late tells its last day up to two days back.
+      fetch('/api/energy/series?step=hour&count=72')
         .then((r) => (r.ok ? r.json() : null))
         .then((s) => (series = s))
         .catch(() => {});
@@ -160,7 +162,13 @@
   // The dial: full at twice the « watch out » level.
   const ratio = $derived(s?.live?.warn && typeof live === 'number' ? Math.min(1, Math.max(0, live / (2 * s.live.warn))) : 0);
   const hourCost = $derived(typeof live === 'number' && typeof s?.price_now === 'number' ? (live / 1000) * s.price_now : null);
-  const byHour = $derived(todayByHour(series, clock.getTime()) ?? []);
+  // Meters a day late and nothing live (Linky through Enedis): the last day
+  // known against its usual day, not a « now » and a « today » left empty.
+  const late = $derived(lateHouse(s));
+  const lastElec = $derived(late ? lastDay(s, 'electricity') : null);
+  const lastVs = $derived(vsUsual(lastElec));
+  const shortDay = (ms) => new Date(ms).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: s?.timezone });
+  const byHour = $derived((lastElec ? hoursOf(series, lastElec.day) : todayByHour(series, clock.getTime())) ?? []);
   const top = $derived(Math.max(0.1, ...byHour.filter((v) => v != null)));
   const draws = $derived(
     (s?.meters ?? [])
@@ -255,30 +263,54 @@
       </div>
 
       <div class="energy">
-        <section class="power">
-          <h2>{t('maison.tableau.electricite')}</h2>
-          <div class="dial">
-            <svg viewBox="0 0 260 160" aria-hidden="true">
-              <path class="track" d="M30 130 A100 100 0 0 1 230 130" />
-              <path class="fill" pathLength="100" d="M30 130 A100 100 0 0 1 230 130" style:stroke-dasharray="{ratio * 100} 100" style:stroke={look.hue != null ? `hsl(${look.hue} 75% 60%)` : null} />
-            </svg>
-            <strong class="num">{s?.live ? power(live, s.live.unit) : '—'}</strong>
-            <span>{look.word}</span>
-          </div>
-          <div class="tariff">{hourCost != null ? t('maison.tableau.sur_une_heure', { cost: euros(hourCost, cur) }) : ''}</div>
-        </section>
+        {#if lastElec}
+          <section class="power">
+            <h2>{t('maison.tableau.dernier_jour')}</h2>
+            <div class="dial">
+              <svg viewBox="0 0 260 160" aria-hidden="true">
+                <path class="track" d="M30 130 A100 100 0 0 1 230 130" />
+                <path class="fill" pathLength="100" d="M30 130 A100 100 0 0 1 230 130" style:stroke-dasharray="{usualFrac(lastElec) * 100} 100" />
+              </svg>
+              <strong class="num">{kwh(lastElec.amount?.kwh)} kWh</strong>
+              <span>{lastVs != null ? t('energie.dernier.vs_habituel', { n: lastVs > 0 ? `+${lastVs}` : lastVs }) : ''}</span>
+            </div>
+            <div class="tariff">{lastElec.amount?.cost != null ? euros(lastElec.amount.cost, cur) : ''}</div>
+          </section>
+        {:else}
+          <section class="power">
+            <h2>{t('maison.tableau.electricite')}</h2>
+            <div class="dial">
+              <svg viewBox="0 0 260 160" aria-hidden="true">
+                <path class="track" d="M30 130 A100 100 0 0 1 230 130" />
+                <path class="fill" pathLength="100" d="M30 130 A100 100 0 0 1 230 130" style:stroke-dasharray="{ratio * 100} 100" style:stroke={look.hue != null ? `hsl(${look.hue} 75% 60%)` : null} />
+              </svg>
+              <strong class="num">{s?.live ? power(live, s.live.unit) : '—'}</strong>
+              <span>{look.word}</span>
+            </div>
+            <div class="tariff">{hourCost != null ? t('maison.tableau.sur_une_heure', { cost: euros(hourCost, cur) }) : ''}</div>
+          </section>
+        {/if}
         <section class="daily">
           <div class="daily-head">
-            <div>
-              <h2>{t('maison.tableau.aujourdhui')}</h2>
-              <strong class="num">{euros(s?.today?.total?.cost, cur)}</strong>
-              <span class="kwh num">{kwh(s?.today?.total?.kwh)} kWh</span>
-            </div>
-            <div class="previous"><span>{t('maison.tableau.hier_journee')}</span><b class="num">{euros(s?.yesterday?.total?.cost, cur)}</b></div>
+            {#if lastElec}
+              <div>
+                <h2 class="day-name">{shortDay(lastElec.day)}</h2>
+                <strong class="num">{euros(lastElec.amount?.cost, cur)}</strong>
+                <span class="kwh num">{kwh(lastElec.amount?.kwh)} kWh</span>
+              </div>
+              <div class="previous"><span>{t('maison.tableau.jour_habituel')}</span><b class="num">{lastElec.usual?.kwh != null ? `${kwh(lastElec.usual.kwh)} kWh` : '—'}</b></div>
+            {:else}
+              <div>
+                <h2>{t('maison.tableau.aujourdhui')}</h2>
+                <strong class="num">{euros(s?.today?.total?.cost, cur)}</strong>
+                <span class="kwh num">{kwh(s?.today?.total?.kwh)} kWh</span>
+              </div>
+              <div class="previous"><span>{t('maison.tableau.hier_journee')}</span><b class="num">{euros(s?.yesterday?.total?.cost, cur)}</b></div>
+            {/if}
           </div>
           <div class="chart" aria-label={t('maison.tableau.par_heure')}>
             {#each Array.from({ length: 24 }, (_, h) => h) as h (h)}
-              <i class:now={h === clock.getHours()} style:height="{byHour[h] != null ? Math.max(4, (byHour[h] / top) * 100) : 0}%"></i>
+              <i class:now={!lastElec && h === clock.getHours()} style:height="{byHour[h] != null ? Math.max(4, (byHour[h] / top) * 100) : 0}%"></i>
             {/each}
           </div>
           <div class="ticks"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div>
@@ -595,6 +627,9 @@
     font-size: 18px;
     font-weight: 500;
     color: var(--muted);
+  }
+  .day-name::first-letter {
+    text-transform: uppercase;
   }
   .power h2 {
     text-align: center;

@@ -5,10 +5,12 @@
 
 const LATE_ROLES = ['grid', 'total', 'gas'];
 
-/** Nothing measured live: no supplier's meter read now, no power point. */
+/** Nothing measured live: no supplier's meter read now, no power point on a
+ *  meter of the whole home (a plug measuring one appliance tells nothing of
+ *  the house's « now » or « today »). */
 export function noLiveMeasure(summary) {
   if (!summary) return false;
-  return !summary.live && !(summary.meters ?? []).some((m) => m.power);
+  return !summary.live && !(summary.meters ?? []).some((m) => m.power && LATE_ROLES.includes(m.role));
 }
 
 /** A house shown by its last day known: the server says its electricity is
@@ -37,6 +39,24 @@ export function usualFrac(day) {
   if (kwh == null) return 0;
   if (!usual) return kwh > 0 ? 2 / 3 : 0;
   return Math.min(1, Math.max(0, kwh / (usual * 1.5)));
+}
+
+/** The 24 hours of the day starting at `start` in a report by hour (the
+ *  whole-home meter, else the grid meters added), `null` for an hour not
+ *  told; `null` when the report tells none of them. */
+export function hoursOf(report, start) {
+  const meter = report?.meters?.find((m) => m.role === 'total');
+  const grid = report?.meters?.filter((m) => m.role === 'grid') ?? [];
+  if (start == null || (!meter && !grid.length)) return null;
+  const out = new Array(24).fill(null);
+  for (const b of report.buckets ?? []) {
+    const hour = Math.floor((b.start - start) / 3_600_000);
+    if (hour < 0 || hour > 23) continue;
+    const told = meter ? [b.meters?.[meter.id]?.kwh] : grid.map((g) => b.meters?.[g.id]?.kwh);
+    if (told.every((k) => k == null)) continue;
+    out[hour] = told.reduce((sum, k) => sum + (k ?? 0), 0);
+  }
+  return out.some((v) => v != null) ? out : null;
 }
 
 /**
