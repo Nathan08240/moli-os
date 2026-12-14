@@ -452,10 +452,27 @@ pub const MEDIA: &str = "dumpsys media_session; echo; cat /proc/uptime";
 /// system apps: YouTube and Prime Video usually are). A disabled app is
 /// still listed by `pm` without `-e`, but cannot be opened: leave it out.
 pub const APPS: &str = "pm list packages -3 -e; echo MOLI_APPS_ALL; pm list packages -e";
+/// The media volume (stream 3) and its range, then whether Bluetooth is on.
+pub const LEVELS: &str = "cmd media_session volume --stream 3 --get; echo MOLI_BLUETOOTH; settings get global bluetooth_on";
+/// The media volume alone, read before setting it (its range varies by TV).
+pub const VOLUME: &str = "cmd media_session volume --stream 3 --get";
 
-/// An app to open on the ADB connection, and who waits for the answer.
+/// What an order asks of the TV over ADB.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Open an app, by its Android package.
+    App(String),
+    /// Open a link in whichever app takes it (`nuvio://…`, `https://…`).
+    Link(String),
+    /// The media volume, in % of the TV's range.
+    Volume(u8),
+    /// Bluetooth on or off (off then on reconnects a speaker that dropped).
+    Bluetooth(bool),
+}
+
+/// An order on the ADB connection, and who waits for the answer.
 pub struct Command {
-    pub package: String,
+    pub action: Action,
     /// When the hub stops waiting: a little before its own deadline, so the
     /// answer still reaches it. Past it, the order is not opened at all.
     pub deadline: Instant,
@@ -476,7 +493,7 @@ impl Command {
 impl std::fmt::Debug for Command {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Command")
-            .field("package", &self.package)
+            .field("action", &self.action)
             .field("deadline", &self.deadline)
             .finish_non_exhaustive()
     }
@@ -708,6 +725,90 @@ fn playback(state: &str, now_ms: Option<f64>) -> (u8, Option<String>, Option<f64
 /// A number, as long as it is one (`inf` and `NaN` parse too).
 fn finite(s: &str) -> Option<f64> {
     s.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// A link to open with `am start -d`: a scheme, `://`, then printable ASCII
+/// without a quote or a space. It goes to the shell between single quotes,
+/// which nothing else in it can close.
+#[must_use]
+pub fn valid_link(link: &str) -> bool {
+    let Some((scheme, rest)) = link.split_once("://") else {
+        return false;
+    };
+    let mut first = scheme.chars();
+    first.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && first.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        && !rest.is_empty()
+        && link.len() <= 2048
+        && link
+            .chars()
+            .all(|c| c.is_ascii_graphic() && !matches!(c, '\'' | '"' | '\\' | '`'))
+}
+
+/// The shell command that opens a link.
+#[must_use]
+pub fn view(link: &str) -> Option<String> {
+    valid_link(link).then(|| format!("am start -a android.intent.action.VIEW -d '{link}'"))
+}
+
+/// The volume and its range in `cmd media_session volume --get`'s answer
+/// (`volume is 7 in range [0..15]`).
+#[must_use]
+pub fn volume(out: &str) -> Option<(u32, u32, u32)> {
+    let rest = out.split("volume is ").nth(1)?;
+    let (level, rest) = rest.split_once(" in range [")?;
+    let (min, rest) = rest.split_once("..")?;
+    let (max, _) = rest.split_once(']')?;
+    let (level, min, max) = (
+        level.trim().parse().ok()?,
+        min.trim().parse().ok()?,
+        max.trim().parse().ok()?,
+    );
+    (min < max && (min..=max).contains(&level)).then_some((level, min, max))
+}
+
+/// The volume in % of its range, rounded.
+#[must_use]
+pub fn percent((level, min, max): (u32, u32, u32)) -> u8 {
+    let share = f64::from(level - min) / f64::from(max - min);
+    // A share is within [0, 1]: the rounded percent fits in a u8.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let percent = (share * 100.0).round() as u8;
+    percent
+}
+
+/// The shell command that sets the volume to `percent` of the range read
+/// just before (the nearest step).
+#[must_use]
+pub fn set_volume(percent: u8, (_, min, max): (u32, u32, u32)) -> String {
+    let span = f64::from(max - min);
+    // Within [min, max]: fits in a u32.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let level = min + (f64::from(percent.min(100)) / 100.0 * span).round() as u32;
+    format!("cmd media_session volume --stream 3 --set {level}")
+}
+
+/// The volume (in %) and Bluetooth from [`LEVELS`]' output; either may be
+/// unknown (an older Android has no `cmd media_session`).
+#[must_use]
+pub fn levels(out: &str) -> (Option<u8>, Option<bool>) {
+    let (volume_part, bluetooth_part) = out.split_once("MOLI_BLUETOOTH").unwrap_or((out, ""));
+    let bluetooth = match bluetooth_part.trim() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    };
+    (volume(volume_part).map(percent), bluetooth)
+}
+
+/// The shell command that switches Bluetooth on or off.
+#[must_use]
+pub fn bluetooth(on: bool) -> &'static str {
+    if on {
+        "svc bluetooth enable"
+    } else {
+        "svc bluetooth disable"
+    }
 }
 
 #[cfg(test)]
@@ -1051,5 +1152,68 @@ Audio playback (lastly played comes first)
         // Paused, yet still telling `speed=1.0`: no drift.
         let (_, p) = playing(&DUMP.replace("PLAYING(3)", "PAUSED(2)")).unwrap();
         assert!((p.position.unwrap() - 1.576).abs() < 0.01);
+    }
+
+    #[test]
+    fn only_a_quiet_link_reaches_the_shell() {
+        assert_eq!(
+            view("example://movie/tt0000001").as_deref(),
+            Some("am start -a android.intent.action.VIEW -d 'example://movie/tt0000001'")
+        );
+        assert!(valid_link("https://example.org/watch?v=x&t=1"));
+        for bad in [
+            "",
+            "no-scheme",
+            "://empty",
+            "1abc://x",
+            "example://",
+            "example://a'; reboot; '",
+            "example://a b",
+            "example://a\nb",
+            "example://a\"b",
+            "example://a`id`",
+            "example://é",
+        ] {
+            assert!(view(bad).is_none(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_volume_is_read_and_set_within_the_tvs_range() {
+        let out = "volume is 7 in range [0..15]\n";
+        assert_eq!(volume(out), Some((7, 0, 15)));
+        assert_eq!(percent((7, 0, 15)), 47);
+        assert_eq!(percent((15, 0, 15)), 100);
+        assert_eq!(
+            set_volume(30, (7, 0, 15)),
+            "cmd media_session volume --stream 3 --set 5"
+        );
+        assert_eq!(
+            set_volume(100, (7, 0, 100)),
+            "cmd media_session volume --stream 3 --set 100"
+        );
+        assert_eq!(
+            set_volume(0, (7, 1, 15)),
+            "cmd media_session volume --stream 3 --set 1"
+        );
+        for bad in [
+            "",
+            "volume is x in range [0..15]",
+            "volume is 20 in range [0..15]",
+            "volume is 0 in range [0..0]",
+        ] {
+            assert_eq!(volume(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn levels_say_the_volume_and_bluetooth_or_nothing() {
+        let out = "volume is 15 in range [0..15]\nMOLI_BLUETOOTH\n1\n";
+        assert_eq!(levels(out), (Some(100), Some(true)));
+        assert_eq!(
+            levels("Unknown command\nMOLI_BLUETOOTH\n0\n"),
+            (None, Some(false))
+        );
+        assert_eq!(levels("MOLI_BLUETOOTH\nnull\n"), (None, None));
     }
 }

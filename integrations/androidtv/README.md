@@ -7,7 +7,18 @@
 - Points : `power` (lecture seule, dit par la télécommande Android), `app` (lue et écrite),
   `apps` (lecture, applications installées lues par ADB, « nom=paquet » par ligne),
   `key` et `hold` (touches, appuyées ou maintenues), `text`, `media_*` (Cast, puis ADB),
-  `media_control`, `notify` (option `overlay`).
+  `media_control`, `notify` (option `overlay`) ; avec `adb = true`, `volume` et `bluetooth`
+  (lus et écrits).
+- Avec `adb = true`, `volume` est le volume média (flux 3) en % de la plage que la télé annonce
+  (`cmd media_session volume --stream 3 --get`, lue avant chaque réglage : 0..15 sur une télé,
+  0..100 sur une autre) ; une barre de son Bluetooth suit ce volume. `bluetooth` lit
+  `settings get global bluetooth_on` et l'écrit par `svc bluetooth enable|disable` : l'éteindre
+  puis le rallumer reconnecte une enceinte qui a décroché. Sans ADB connecté, les deux sont
+  refusés tout de suite, jamais gardés pour plus tard.
+- Avec `adb = true`, un lien écrit dans `app` (`schéma://…`) part par ADB
+  (`am start -a android.intent.action.VIEW -d '<lien>'`) : l'appli qui prend ce schéma l'ouvre,
+  même sur une télé dont le service Android TV Remote est désactivé. Seul un lien sans espace,
+  guillemet, apostrophe ni caractère non ASCII va au shell.
 - Avec `adb = true`, ouvrir un paquet passe par ADB : Android donne l'activité de lancement
   (`cmd package resolve-activity` sur `MAIN`, sans catégorie) et `am start -n <composant>` l'ouvre,
   avec `am start -p` en repli. Certaines télévisions refusent le lien `market://launch?id=…` de la
@@ -16,13 +27,19 @@
   et activées, pas une liste de paquets écrite en dur.
 - `hidden_apps = ["org.example.unused", "Old App"]` dans `[driver.options]` retire ces applis du
   point `apps` (par paquet ou par nom affiché). Une commande `app` avec le paquet les ouvre quand même.
-- Ni alimentation en écriture (pas de Wake-on-LAN), ni volume réglable (touches seulement),
-  ni Ambilight.
+- Ni alimentation en écriture (pas de Wake-on-LAN), ni Ambilight ; sans ADB, le volume ne se
+  règle que par les touches.
 - ⚠️ Identité = l'adresse `host` : un changement d'IP créerait un nouvel appareil.
 - Pas de fixture : aucune réponse de la box gardée dans les tests.
 - Vérifié en vrai le 15 nov. 2026 sur une Freebox Player POP (Android TV), appairage repris de
   Home Assistant : appareil publié, `power` et `app` lus, ADB connecté (titre, appli, état et
   position de YouTube), page Salon du tableau de bord (télécommande et « à l'écran »).
 - Essayés ensuite sur la même box par son propriétaire, et ils fonctionnent : touches, maintien, texte, lancement d'appli, `media_control`, TvOverlay.
+- Vérifié en vrai le 14 déc. 2026 sur une télé TCL (Google TV, Android 12, service Android TV
+  Remote désactivé), ADB seul : `volume` lu (plage 0..100) et réglé 28 → 20 → 28 %,
+  `bluetooth` lu ; un lien d'appli (`<schéma>://movie/<id>`) écrit dans `app` a ouvert l'appli
+  sur sa fiche. `bluetooth` éteint puis rallumé : la barre de son Bluetooth s'est reconnectée
+  (une fois sur deux du premier coup : une automatisation qui relance tant qu'elle ne revient
+  pas fait le reste).
 - Reste : appairer Android TV Remote depuis Moli (port 6467, code à l'écran) pour une box que
   Home Assistant n'a pas connue.
