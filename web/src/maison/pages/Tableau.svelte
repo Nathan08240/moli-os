@@ -8,6 +8,7 @@
   import { choosePhotoLayout } from '../lib/photo-layout.js';
   import { SKINS } from '../plan/skins.js';
   import House3D from '../plan/House3D.svelte';
+  import Drawing from '../plan/Drawing.svelte';
   import Icon from '../ui/Icon.svelte';
   import { t, locale } from '../../lib/i18n.svelte.js';
 
@@ -205,6 +206,11 @@
   const hm = (ts) => new Date(ts).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 </script>
 
+<!-- A device on the flat plan (a screen without 3D): a dot, warm when on. -->
+{#snippet dot(spot, d)}
+  <span class="dot" class:on={d.online !== false && isOn(d.id)}></span>
+{/snippet}
+
 <div class="tv">
   <div class="screen" style:transform="scale({scale})">
     <section class="photos" aria-label={t('maison.tableau.photos')}>
@@ -246,7 +252,11 @@
           {#each floors as f (f.id)}
             <div class="level">
               <span>{f.name}</span>
-              <House3D plan={f.plan} floorId={f.id} {skin} />
+              <House3D plan={f.plan} floorId={f.id} {skin}>
+                {#snippet fallback()}
+                  <Drawing floor={f.plan.floors[0]} {skin} fill token={dot} />
+                {/snippet}
+              </House3D>
             </div>
           {/each}
         </div>
@@ -609,6 +619,17 @@
   .temps small {
     font-size: 12px;
     margin-right: 7px;
+  }
+  .dot {
+    display: block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #5a6070;
+  }
+  .dot.on {
+    background: #ffc46b;
+    box-shadow: 0 0 10px 3px rgb(255 196 107 / 0.55);
   }
 
   .energy {
