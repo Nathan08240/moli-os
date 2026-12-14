@@ -1,8 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noLiveMeasure, lateHouse, lastDay, vsUsual, usualFrac, gaps, partialGasDay } from './energy-late.js';
+import { noLiveMeasure, lateHouse, lastDay, vsUsual, usualFrac, gaps, partialGasDay, hoursOf } from './energy-late.js';
 
 const DAY = 86_400_000;
+
+test('the hours of the last day known, from a report by hour', () => {
+  const H = 3_600_000;
+  const start = 10 * DAY;
+  const report = {
+    meters: [{ id: 'linky', role: 'grid' }],
+    buckets: [
+      { start: start - H, meters: { linky: { kwh: 9 } } },
+      { start, meters: { linky: { kwh: 0.5 } } },
+      { start: start + 18 * H, meters: { linky: { kwh: 1.4 } } },
+      { start: start + 20 * H, meters: {} },
+      { start: start + 24 * H, meters: { linky: { kwh: 9 } } },
+    ],
+  };
+  const hours = hoursOf(report, start);
+  assert.equal(hours.length, 24);
+  assert.equal(hours[0], 0.5);
+  assert.equal(hours[18], 1.4);
+  assert.equal(hours[20], null, 'an hour not told stays empty');
+  assert.equal(hoursOf(report, start + 2 * DAY), null);
+  assert.equal(hoursOf({ meters: [], buckets: [] }, start), null);
+  assert.equal(hoursOf(report, null), null);
+});
 
 test('a house without a live measure is told apart', () => {
   assert.equal(noLiveMeasure(null), false);

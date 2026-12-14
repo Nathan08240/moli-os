@@ -86,6 +86,8 @@
   "maison.tableau.dehors": "Dehors",
   "maison.tableau.sur_une_heure": "+{cost} sur 1 h",
   "maison.tableau.hier_journee": "Hier, journée entière",
+  "maison.tableau.dernier_jour": "Dernier jour connu",
+  "maison.tableau.jour_habituel": "Un jour habituel",
   "maison.tableau.message": "Message de la maison",
   "maison.tableau.calme_detail": "Les prochains messages de {assistant} apparaîtront ici.",
   "maison.tableau.scene": "Scène en cours",
