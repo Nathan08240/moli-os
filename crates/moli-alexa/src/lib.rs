@@ -350,6 +350,7 @@ async fn discover(ctx: &DriverCtx, home: &mut Home) -> anyhow::Result<()> {
             device_type = %e.device_type,
             group = e.group,
             online = e.online,
+            other_owner = e.owner.as_deref().is_some_and(|o| o != home.session.customer),
             "alexa speaker"
         );
         let id = ctx.device_id(&e.serial);

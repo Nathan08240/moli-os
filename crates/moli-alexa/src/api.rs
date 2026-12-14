@@ -328,7 +328,8 @@ pub(crate) fn preview(start: &Json) -> Json {
     })
 }
 
-/// One operation on `echo`; `extra` adds its own fields to the payload.
+/// One operation on `echo`; `extra` adds its own fields to the payload. The
+/// Echo's owner, when Amazon names one, is the customer of the order.
 pub(crate) fn operation(
     kind: &str,
     echo: &Echo,
@@ -340,7 +341,7 @@ pub(crate) fn operation(
         "deviceType": echo.device_type,
         "deviceSerialNumber": echo.serial,
         "locale": locale,
-        "customerId": customer,
+        "customerId": echo.owner.as_deref().unwrap_or(customer),
     });
     if let (Some(payload), Some(extra)) = (payload.as_object_mut(), extra.as_object()) {
         payload.extend(extra.clone());
@@ -423,6 +424,11 @@ pub(crate) fn announce(targets: &[&Echo], customer: &str, locale: &str, text: &s
         .iter()
         .map(|e| json!({ "deviceSerialNumber": e.serial, "deviceTypeId": e.device_type }))
         .collect();
+    // The speakers' owner, as for one operation (they share one household).
+    let customer = targets
+        .iter()
+        .find_map(|e| e.owner.as_deref())
+        .unwrap_or(customer);
     by(
         "amzn1.ask.1p.routines.messaging",
         json!({
@@ -568,7 +574,25 @@ mod tests {
             group: false,
             members: Vec::new(),
             online: true,
+            owner: None,
         }
+    }
+
+    #[test]
+    fn an_order_goes_to_the_echos_owner() {
+        let mut e = echo("G0911");
+        e.owner = Some("A2OWNER".into());
+        let said = speak(&e, "A1CUST", "fr-FR", "bonjour");
+        assert_eq!(said["operationPayload"]["customerId"], "A2OWNER");
+        let told = announce(&[&e], "A1CUST", "fr-FR", "bonjour");
+        assert_eq!(told["operationPayload"]["customerId"], "A2OWNER");
+        assert_eq!(told["operationPayload"]["target"]["customerId"], "A2OWNER");
+        // Without an owner, the account signed in.
+        let e = echo("G0911");
+        assert_eq!(
+            speak(&e, "A1CUST", "fr-FR", "x")["operationPayload"]["customerId"],
+            "A1CUST"
+        );
     }
 
     #[test]
