@@ -84,6 +84,8 @@ pub enum AdbNews {
     Playing(Option<(String, cast::Playing)>),
     /// The installed third-party apps, their Android packages.
     Apps(Vec<String>),
+    /// The media volume (%) and Bluetooth, each when the TV says it.
+    Levels(Option<u8>, Option<bool>),
     Lost,
 }
 
@@ -92,6 +94,14 @@ struct AdbSide {
     up: bool,
     orders: mpsc::Sender<adb::Command>,
     nudge: Arc<Notify>,
+}
+
+/// Whether the ADB side also reads the volume and Bluetooth (the Android TV
+/// driver does; a maker's driver has its own volume).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Levels {
+    Read,
+    Skip,
 }
 
 /// One side: its orders, its TLS settings (for the pin), whether it is up,
@@ -186,6 +196,8 @@ pub struct Android {
     adb_playing: Option<(String, cast::Playing)>,
     /// The installed apps ADB listed, their packages.
     apps: Vec<String>,
+    /// The media volume (%) and Bluetooth, as ADB last said.
+    levels: (Option<u8>, Option<bool>),
     /// Packages (or names) the house does not want in the `apps` point.
     hidden_apps: Vec<String>,
     /// What was last published, and when.
@@ -237,12 +249,24 @@ fn visible_apps(packages: Vec<String>, hidden: &[String]) -> Vec<String> {
 
 impl Android {
     /// Starts both connections (the remote only when paired), and ADB with
-    /// Moli's key when given ([`adb_key`]).
+    /// Moli's key when given ([`adb_key`]), without the volume and Bluetooth.
     pub fn start(
         ctx: &DriverCtx,
         host: &str,
         adb_key: Option<adb::Key>,
         hidden_apps: &[String],
+    ) -> (Self, mpsc::Receiver<Up>) {
+        Self::start_with(ctx, host, adb_key, hidden_apps, Levels::Skip)
+    }
+
+    /// [`Android::start`], ADB also reading the volume and Bluetooth when
+    /// `levels` says so.
+    pub fn start_with(
+        ctx: &DriverCtx,
+        host: &str,
+        adb_key: Option<adb::Key>,
+        hidden_apps: &[String],
+        levels: Levels,
     ) -> (Self, mpsc::Receiver<Up>) {
         let (up, ups) = mpsc::channel(32);
         let remote = match (ctx.secret(ATV_CERT), ctx.secret(ATV_KEY)) {
@@ -275,7 +299,14 @@ impl Android {
         let adb = adb_key.map(|key| {
             let nudge = Arc::new(Notify::new());
             let (orders, incoming) = mpsc::channel(8);
-            keep_adb(host.to_owned(), key, up.clone(), nudge.clone(), incoming);
+            keep_adb(
+                host.to_owned(),
+                key,
+                up.clone(),
+                nudge.clone(),
+                incoming,
+                levels,
+            );
             AdbSide {
                 up: false,
                 orders,
@@ -307,6 +338,7 @@ impl Android {
                 adb,
                 adb_playing: None,
                 apps: Vec::new(),
+                levels: (None, None),
                 hidden_apps: hidden_apps.to_vec(),
                 shown: None,
                 held: None,
@@ -389,35 +421,66 @@ impl Android {
             .or_else(|| adb::valid_package(target).then(|| target.to_owned()))
     }
 
-    /// Opens a package through the ADB connection, which does not refuse
-    /// `market://launch?id=…` the way some TVs do. The answer comes back on a
-    /// one-shot channel: it is the shell's word, not a guess from silence.
-    fn launch_adb(package: &str, orders: &mpsc::Sender<adb::Command>, waiting: Waiting) {
+    /// An order only ADB takes (the volume, Bluetooth): refused at once while
+    /// ADB is down, never kept for later.
+    pub fn adb_order(&self, action: adb::Action, waiting: Waiting) {
+        match self.adb.as_ref().filter(|a| a.up) {
+            Some(adb) => Self::launch_adb(action, &adb.orders, waiting),
+            None => waiting.reply(Err(moli_i18n::tr!("pilotes.androidtv.adb_absent"))),
+        }
+    }
+
+    /// The media volume (%) and Bluetooth, as ADB last said.
+    pub fn levels(&self) -> (Option<u8>, Option<bool>) {
+        self.levels
+    }
+
+    /// Opens a package (or a link, or sets a level) through the ADB
+    /// connection, which does not refuse `market://launch?id=…` the way some
+    /// TVs do. The answer comes back on a one-shot channel: it is the shell's
+    /// word, not a guess from silence.
+    fn launch_adb(action: adb::Action, orders: &mpsc::Sender<adb::Command>, waiting: Waiting) {
+        let (refused, lost) = match &action {
+            adb::Action::App(package) => (
+                moli_i18n::tr!(
+                    "pilotes.androidtv.appli_refusee",
+                    app = remote::app_name(package)
+                ),
+                moli_i18n::tr!("pilotes.androidtv.adb_ne_suit_pas"),
+            ),
+            adb::Action::Link(_) => (
+                moli_i18n::tr!("pilotes.androidtv.lien_refuse"),
+                moli_i18n::tr!("pilotes.androidtv.adb_ne_suit_pas"),
+            ),
+            adb::Action::Volume(_) | adb::Action::Bluetooth(_) => {
+                let lost = moli_i18n::tr!("pilotes.androidtv.adb_ordre_non_suivi");
+                (lost.clone(), lost)
+            }
+        };
         // A command no one answers (a TV that stays down) must not leave a
         // task and a device behind forever: the hub's deadline ends it too,
         // a little before so the answer still reaches it.
         let Some(deadline) = Instant::from_std(waiting.deadline).checked_sub(BEFORE_DEADLINE)
         else {
-            return waiting.reply(Err(moli_i18n::tr!("pilotes.androidtv.adb_ne_suit_pas")));
+            return waiting.reply(Err(lost));
         };
         let (answer, outcome) = oneshot::channel();
         if orders
             .try_send(adb::Command {
-                package: package.to_owned(),
+                action,
                 deadline,
                 answer,
             })
             .is_err()
         {
-            return waiting.reply(Err(moli_i18n::tr!("pilotes.androidtv.adb_ne_suit_pas")));
+            return waiting.reply(Err(lost));
         }
-        let app = remote::app_name(package);
         tokio::spawn(async move {
             let result = match tokio::time::timeout_at(deadline, outcome).await {
                 Ok(Ok(Ok(()))) => Ok(()),
                 Ok(Ok(Err(e))) => Err(format!("{e:#}")),
-                Ok(Err(_)) => Err(moli_i18n::tr!("pilotes.androidtv.appli_refusee", app = app)),
-                Err(_) => Err(moli_i18n::tr!("pilotes.androidtv.adb_ne_suit_pas")),
+                Ok(Err(_)) => Err(refused),
+                Err(_) => Err(lost),
             };
             waiting.reply(result);
         });
@@ -434,10 +497,16 @@ impl Android {
         if target.is_empty() {
             return waiting.reply(Err(moli_i18n::tr!("pilotes.androidtv.quelle_appli")));
         }
-        if let Some(package) = self.package_of(&target)
+        let action = match self.package_of(&target) {
+            Some(package) => Some(adb::Action::App(package)),
+            // A link ADB can pass on: opened by whichever app takes it (a TV
+            // without the remote's service opens `nuvio://…` this way).
+            None => adb::valid_link(&target).then(|| adb::Action::Link(target.clone())),
+        };
+        if let Some(action) = action
             && let Some(orders) = self.adb.as_ref().filter(|a| a.up).map(|a| a.orders.clone())
         {
-            Self::launch_adb(&package, &orders, waiting);
+            Self::launch_adb(action, &orders, waiting);
             return;
         }
         let Some(side) = self.remote.as_ref() else {
@@ -796,9 +865,11 @@ impl Android {
                         self.apps = visible_apps(packages, &self.hidden_apps);
                         self.publish_apps(ctx, id);
                     }
+                    AdbNews::Levels(volume, bluetooth) => self.levels = (volume, bluetooth),
                     AdbNews::Lost => {
                         adb.up = false;
                         self.adb_playing = None;
+                        self.levels = (None, None);
                         self.publish(ctx, id);
                     }
                 }
@@ -989,6 +1060,7 @@ fn keep_adb(
     up: mpsc::Sender<Up>,
     nudge: Arc<Notify>,
     mut orders: mpsc::Receiver<adb::Command>,
+    levels: Levels,
 ) {
     tokio::spawn(async move {
         let mut pause = RETRY_MIN;
@@ -998,8 +1070,14 @@ fn keep_adb(
             let started = Instant::now();
             let (mut asked, mut ready) = (false, false);
             let quiet = asked_at.is_some_and(|at| at.elapsed() < ASK_AGAIN);
-            let result =
-                adb_session(&host, &key, &up, quiet, &mut asked, &mut ready, &mut orders).await;
+            let session = Session {
+                host: &host,
+                key: &key,
+                up: &up,
+                quiet,
+                levels,
+            };
+            let result = adb_session(session, &mut asked, &mut ready, &mut orders).await;
             if up.is_closed() || up.send(Up::Adb(AdbNews::Lost)).await.is_err() {
                 break;
             }
@@ -1023,15 +1101,29 @@ fn keep_adb(
     });
 }
 
-async fn adb_session(
-    host: &str,
-    key: &adb::Key,
-    up: &mpsc::Sender<Up>,
+/// What one ADB session needs to know.
+struct Session<'a> {
+    host: &'a str,
+    key: &'a adb::Key,
+    up: &'a mpsc::Sender<Up>,
+    /// Asked lately and not allowed for good: nothing shows on the screen.
     quiet: bool,
+    levels: Levels,
+}
+
+async fn adb_session(
+    session: Session<'_>,
     asked: &mut bool,
     ready: &mut bool,
     orders: &mut mpsc::Receiver<adb::Command>,
 ) -> anyhow::Result<()> {
+    let Session {
+        host,
+        key,
+        up,
+        quiet,
+        levels,
+    } = session;
     // Asked lately and not allowed for good: the key is only tried, nothing
     // shows on the screen.
     let asking = (!quiet).then_some(|| {
@@ -1046,6 +1138,11 @@ async fn adb_session(
         let out = tv.shell(adb::MEDIA).await?;
         up.send(Up::Adb(AdbNews::Playing(adb::playing(&out))))
             .await?;
+        if levels == Levels::Read {
+            let out = tv.shell(adb::LEVELS).await?;
+            let (volume, bluetooth) = adb::levels(&out);
+            up.send(Up::Adb(AdbNews::Levels(volume, bluetooth))).await?;
+        }
         polls += 1;
         if polls == 1 || polls % APPS_POLLS == 0 {
             match tv.shell(adb::APPS).await {
@@ -1069,12 +1166,50 @@ async fn open_order<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     order: adb::Command,
 ) {
     if !order.wanted(Instant::now()) {
-        tracing::debug!(package = %order.package, "adb: order given up, not opened");
+        tracing::debug!(action = ?order.action, "adb: order given up, not opened");
         let _ = order.answer.send(Err(order_lost()));
         return;
     }
-    let result = open_app(tv, &order).await;
+    let result = match &order.action {
+        adb::Action::App(package) => open_app(tv, &order, package).await,
+        adb::Action::Link(link) => open_link(tv, link).await,
+        adb::Action::Volume(percent) => set_volume(tv, &order, *percent).await,
+        adb::Action::Bluetooth(on) => tv.shell(adb::bluetooth(*on)).await.map(|_| ()),
+    };
     let _ = order.answer.send(result);
+}
+
+/// Opens a link with `am start -d`: Android picks the app that takes it.
+async fn open_link<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    tv: &mut adb::Adb<S>,
+    link: &str,
+) -> anyhow::Result<()> {
+    let Some(open) = adb::view(link) else {
+        bail!(moli_i18n::tr!("pilotes.androidtv.lien_invalide"));
+    };
+    let out = tv.shell(&open).await?;
+    if adb::launched(&out) {
+        Ok(())
+    } else {
+        bail!(moli_i18n::tr!("pilotes.androidtv.lien_refuse"))
+    }
+}
+
+/// Sets the media volume: its range read first (it varies by TV), then the
+/// nearest step to `percent` of it.
+async fn set_volume<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    tv: &mut adb::Adb<S>,
+    order: &adb::Command,
+    percent: u8,
+) -> anyhow::Result<()> {
+    let out = tv.shell(adb::VOLUME).await?;
+    let Some(range) = adb::volume(&out) else {
+        bail!(moli_i18n::tr!("pilotes.androidtv.volume_illisible"));
+    };
+    if !order.wanted(Instant::now()) {
+        return Err(order_lost());
+    }
+    tv.shell(&adb::set_volume(percent, range)).await.map(|_| ())
 }
 
 /// The answer of an order the hub no longer waits for.
@@ -1090,8 +1225,8 @@ fn order_lost() -> anyhow::Error {
 async fn open_app<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     tv: &mut adb::Adb<S>,
     order: &adb::Command,
+    package: &str,
 ) -> anyhow::Result<()> {
-    let package = order.package.as_str();
     if !adb::valid_package(package) {
         return Err(anyhow::anyhow!(moli_i18n::tr!(
             "pilotes.androidtv.quelle_appli"
@@ -1168,6 +1303,7 @@ mod tests {
             adb: None,
             adb_playing: None,
             apps: Vec::new(),
+            levels: (None, None),
             hidden_apps: Vec::new(),
             shown: None,
             held: None,
@@ -1251,7 +1387,53 @@ mod tests {
             "no market:// link for an installed app"
         );
         let order = adb_orders.recv().await.unwrap();
-        assert_eq!(order.package, "tv.molotov.app");
+        assert_eq!(order.action, adb::Action::App("tv.molotov.app".into()));
+        order.answer.send(Ok(())).unwrap();
+        assert_eq!(outcome.await.unwrap(), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn a_link_opens_by_adb_when_it_is_up() {
+        let (tx, mut remote_orders) = mpsc::channel(8);
+        let mut android = paired(tx);
+        let (adb_tx, mut adb_orders) = mpsc::channel(8);
+        android.adb = Some(AdbSide {
+            up: true,
+            orders: adb_tx,
+            nudge: Arc::new(Notify::new()),
+        });
+        let (answer, outcome) = waiting();
+        android.launch("example://movie/tt0000001", answer);
+        assert!(remote_orders.try_recv().is_err(), "ADB takes the link");
+        let order = adb_orders.recv().await.unwrap();
+        assert_eq!(
+            order.action,
+            adb::Action::Link("example://movie/tt0000001".into())
+        );
+        order.answer.send(Ok(())).unwrap();
+        assert_eq!(outcome.await.unwrap(), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn the_volume_goes_to_adb_and_is_refused_without_it() {
+        let (tx, _remote_orders) = mpsc::channel(8);
+        let mut android = paired(tx);
+        let (answer, outcome) = waiting();
+        android.adb_order(adb::Action::Volume(30), answer);
+        assert_eq!(
+            outcome.await.unwrap(),
+            Err(moli_i18n::tr!("pilotes.androidtv.adb_absent"))
+        );
+        let (adb_tx, mut adb_orders) = mpsc::channel(8);
+        android.adb = Some(AdbSide {
+            up: true,
+            orders: adb_tx,
+            nudge: Arc::new(Notify::new()),
+        });
+        let (answer, outcome) = waiting();
+        android.adb_order(adb::Action::Bluetooth(false), answer);
+        let order = adb_orders.recv().await.unwrap();
+        assert_eq!(order.action, adb::Action::Bluetooth(false));
         order.answer.send(Ok(())).unwrap();
         assert_eq!(outcome.await.unwrap(), Ok(()));
     }
@@ -1302,7 +1484,7 @@ mod tests {
         open_order(
             &mut tv,
             adb::Command {
-                package: "tv.molotov.app".into(),
+                action: adb::Action::App("tv.molotov.app".into()),
                 deadline: Instant::now() - Duration::from_millis(1),
                 answer,
             },
@@ -1323,7 +1505,7 @@ mod tests {
         open_order(
             &mut tv,
             adb::Command {
-                package: "tv.molotov.app".into(),
+                action: adb::Action::App("tv.molotov.app".into()),
                 deadline: Instant::now() + Duration::from_secs(5),
                 answer,
             },

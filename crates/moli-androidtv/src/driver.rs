@@ -9,7 +9,8 @@
 
 use std::time::Duration;
 
-use crate::tv::{Android, Waiting, adb_key};
+use crate::adb;
+use crate::tv::{Android, Levels, Waiting, adb_key};
 use anyhow::bail;
 use moli_core::{Access, Device, DeviceId, Kind, PointSpec, Semantic, Unit, Value};
 use moli_runtime::{BoxFuture, CommandRequest, Driver, DriverCtx};
@@ -192,7 +193,7 @@ fn seconds(key: &str, label: &str) -> PointSpec {
 }
 
 #[allow(clippy::too_many_lines)] // one entry per point
-fn device(ctx: &DriverCtx, id: &DeviceId, overlay: bool) -> Device {
+fn device(ctx: &DriverCtx, id: &DeviceId, overlay: bool, adb: bool) -> Device {
     let mut device = Device {
         id: id.clone(),
         instance: ctx.instance().clone(),
@@ -332,7 +333,48 @@ fn device(ctx: &DriverCtx, id: &DeviceId, overlay: bool) -> Device {
             semantic: Semantic::Other,
         });
     }
+    if adb {
+        // Read and written through ADB: the media volume in % of the TV's
+        // range (a Bluetooth speaker follows it), and Bluetooth itself (off
+        // then on reconnects a speaker that dropped).
+        device.points.push(PointSpec {
+            unit: Some(Unit::Percent),
+            ..spec(
+                "volume",
+                &moli_i18n::tr!("pilotes.androidtv.volume"),
+                Kind::Numeric {
+                    min: Some(0.0),
+                    max: Some(100.0),
+                    step: Some(1.0),
+                },
+                true,
+                Semantic::infer("volume", None),
+            )
+        });
+        device.points.push(spec(
+            "bluetooth",
+            &moli_i18n::tr!("pilotes.androidtv.bluetooth"),
+            Kind::Binary,
+            true,
+            Semantic::Other,
+        ));
+    }
     device
+}
+
+/// The volume asked, in % (0 to 100, rounded).
+fn percent(value: &Value) -> anyhow::Result<u8> {
+    let level = match value {
+        Value::Int(v) => i64::clamp(*v, 0, 100),
+        // A finite number, clamped first: the rounded value fits.
+        #[allow(clippy::cast_possible_truncation)]
+        Value::Float(v) if v.is_finite() => v.round().clamp(0.0, 100.0) as i64,
+        _ => bail!(moli_i18n::tr!(
+            "pilotes.androidtv.ne_se_regle_pas",
+            point = "volume"
+        )),
+    };
+    Ok(u8::try_from(level)?)
 }
 
 /// One order. An app (answered by the core when the box takes it or has
@@ -343,6 +385,24 @@ fn order(command: CommandRequest, android: &mut Android, config: &Config) {
         let target = target.to_string();
         android.launch(&target, Waiting::order(command));
         return;
+    }
+    if config.adb {
+        match (&*command.key, &command.value) {
+            ("volume", value) => {
+                match percent(value) {
+                    Ok(level) => {
+                        android.adb_order(adb::Action::Volume(level), Waiting::order(command));
+                    }
+                    Err(e) => command.reply(Err(format!("{e:#}"))),
+                }
+                return;
+            }
+            ("bluetooth", Value::Bool(on)) => {
+                android.adb_order(adb::Action::Bluetooth(*on), Waiting::order(command));
+                return;
+            }
+            _ => {}
+        }
     }
     if let ("notify", Value::Text(text)) = (&*command.key, &command.value)
         && config.overlay
@@ -392,10 +452,18 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
     // The paired remote (both secrets read by the core); without it the
     // driver still runs, Cast alone.
     let adb_key = if config.adb { adb_key(ctx).await } else { None };
-    let (mut android, mut ups) = Android::start(ctx, &config.host, adb_key, &config.hidden_apps);
+    let (mut android, mut ups) = Android::start_with(
+        ctx,
+        &config.host,
+        adb_key,
+        &config.hidden_apps,
+        Levels::Read,
+    );
     let id = ctx.device_id(&config.host);
-    ctx.upsert_device(device(ctx, &id, config.overlay));
+    ctx.upsert_device(device(ctx, &id, config.overlay, config.adb));
     ctx.ready();
+    // The levels last published: told again only when they change.
+    let mut levels = None;
     let mut tick = tokio::time::interval(POLL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -404,7 +472,16 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
                 let Some(command) = command else { return Ok(()) };
                 order(command, &mut android, config);
             }
-            Some(up) = ups.recv() => android.on(up, ctx, &id).await,
+            Some(up) = ups.recv() => {
+                android.on(up, ctx, &id).await;
+                let now = android.levels();
+                if config.adb && levels != Some(now) {
+                    levels = Some(now);
+                    let (volume, bluetooth) = now;
+                    ctx.set_state(&id, "volume", volume.map_or(Value::Null, |v| Value::Int(v.into())));
+                    ctx.set_state(&id, "bluetooth", bluetooth.map_or(Value::Null, Value::Bool));
+                }
+            }
             () = until(android.due()) => android.settle(),
             _ = tick.tick() => {
                 // The box is on the network (nothing here probes it: the
