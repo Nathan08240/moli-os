@@ -23,6 +23,10 @@ pub(crate) struct Echo {
     /// A group's members (their serials).
     pub members: Vec<String>,
     pub online: bool,
+    /// The customer the Echo belongs to (`deviceOwnerCustomerId`): another
+    /// member of an Amazon Household than the account signed in, at times.
+    /// An order sent with any other customer id is accepted and goes nowhere.
+    pub owner: Option<String>,
 }
 
 /// Apps (iOS, Android, PC, Moli itself) and TV sticks are not speakers.
@@ -67,6 +71,10 @@ pub(crate) fn speakers(answer: &Json) -> Vec<Echo> {
                 group,
                 members,
                 online: d["online"].as_bool().unwrap_or(true),
+                owner: d["deviceOwnerCustomerId"]
+                    .as_str()
+                    .filter(|o| !o.is_empty())
+                    .map(str::to_owned),
             })
         })
         .collect()
