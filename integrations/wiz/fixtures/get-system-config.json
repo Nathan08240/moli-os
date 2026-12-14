@@ -1,0 +1,1 @@
+{"method":"getSystemConfig","env":"pro","result":{"mac":"aabbccddeeff","homeId":1000000,"roomId":2000000,"rgn":"eu","moduleName":"ESP26_SHTW_01","fwVersion":"1.39.4","groupId":0,"ping":0,"accUdpPropRate":100}}

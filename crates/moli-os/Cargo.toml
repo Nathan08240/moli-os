@@ -56,6 +56,7 @@ moli-engie = { workspace = true, optional = true }
 moli-tapo = { workspace = true, optional = true }
 moli-lifx = { workspace = true, optional = true }
 moli-govee = { workspace = true, optional = true }
+moli-wiz = { workspace = true, optional = true }
 moli-shelly = { workspace = true, optional = true }
 moli-izypower = { workspace = true, optional = true }
 moli-solarman = { workspace = true, optional = true }
@@ -148,6 +149,7 @@ toutes-les-briques = [
     "vicare",
     "victron",
     "voltalis",
+    "wiz",
     "zendure",
     "z2m",
     "zwave",
@@ -166,6 +168,7 @@ esphome = ["dep:moli-esphome"]
 freebox = ["dep:moli-freebox"]
 frigate = ["dep:moli-frigate"]
 govee = ["dep:moli-govee"]
+wiz = ["dep:moli-wiz"]
 grdf = ["dep:moli-grdf"]
 homeassistant = ["dep:moli-homeassistant"]
 hue = ["dep:moli-hue"]
