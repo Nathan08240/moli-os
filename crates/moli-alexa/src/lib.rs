@@ -209,7 +209,7 @@ async fn sign_in(config: &Config, ctx: &mut DriverCtx, account: &DeviceId) -> an
                 continue;
             }
         };
-        match auth::register(&pending, &code).await {
+        match auth::register(&pending, &code, &config.domain).await {
             Ok(registered) => {
                 if let Err(e) = keep(ctx, &registered.refresh_token, &pending.serial).await {
                     command.reply(Err(moli_i18n::tr!("pilotes.alexa.coffre", why = e)));
