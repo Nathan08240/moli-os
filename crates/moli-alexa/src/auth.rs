@@ -26,7 +26,6 @@ const OS_VERSION: &str = "18.3.1";
 pub(crate) const USER_AGENT: &str = "AmazonWebView/Amazon Alexa/2.2.651540.0/iOS/18.3.1/iPhone";
 /// Every Alexa sign-in goes through the US site, whatever the account's.
 const SIGN_IN_HOST: &str = "www.amazon.com";
-const AUTH_HOST: &str = "api.amazon.com";
 const LIMIT: Duration = Duration::from_secs(20);
 const MAX_BODY: usize = 2 * 1024 * 1024;
 
@@ -174,9 +173,48 @@ impl std::fmt::Debug for Registered {
     }
 }
 
-/// Registers Moli as a device of the account with the pasted code.
-pub(crate) async fn register(sign_in: &SignIn, code: &str) -> anyhow::Result<Registered> {
-    let frc = encode::base64(&random(313)?)
+/// Registers Moli as a device of the account with the pasted code, on the
+/// account's own Amazon site (`api.amazon.fr`), as the Alexa app does: a
+/// device registered on `amazon.com` for a European account sees its Echos
+/// offline, and their orders are accepted and go nowhere. `amazon.com` stays
+/// the fallback when the site cannot be reached (the code is used once: never
+/// tried twice once Amazon has answered).
+pub(crate) async fn register(
+    sign_in: &SignIn,
+    code: &str,
+    domain: &str,
+) -> anyhow::Result<Registered> {
+    match register_at(sign_in, code, domain).await {
+        Err(Reach::Unreachable(e)) if domain != "amazon.com" => {
+            tracing::warn!(error = %format!("{e:#}"), domain, "alexa: the account's site cannot be reached, registering on amazon.com");
+            register_at(sign_in, code, "amazon.com")
+                .await
+                .map_err(Reach::into_error)
+        }
+        other => other.map_err(Reach::into_error),
+    }
+}
+
+/// Why a registration did not go through: the site was never reached, or
+/// it answered (and used the code).
+enum Reach {
+    Unreachable(anyhow::Error),
+    Answered(anyhow::Error),
+}
+
+impl Reach {
+    fn into_error(self) -> anyhow::Error {
+        match self {
+            Self::Unreachable(e) | Self::Answered(e) => e,
+        }
+    }
+}
+
+async fn register_at(sign_in: &SignIn, code: &str, domain: &str) -> Result<Registered, Reach> {
+    let answered = Reach::Answered;
+    let auth_host = format!("api.{domain}");
+    let cookie_domain = format!(".{domain}");
+    let frc = encode::base64(&random(313).map_err(answered)?)
         .trim_end_matches('=')
         .to_owned();
     let map_md = encode::base64(
@@ -190,7 +228,7 @@ pub(crate) async fn register(sign_in: &SignIn, code: &str) -> anyhow::Result<Reg
     );
     let body = json!({
         "requested_extensions": ["device_info", "customer_info"],
-        "cookies": { "website_cookies": [], "domain": ".amazon.com" },
+        "cookies": { "website_cookies": [], "domain": cookie_domain },
         "registration_data": {
             "domain": "Device",
             "app_version": APP_VERSION,
@@ -221,20 +259,26 @@ pub(crate) async fn register(sign_in: &SignIn, code: &str) -> anyhow::Result<Reg
             ("accept", "application/json"),
             ("accept-charset", "utf-8"),
             ("user-agent", USER_AGENT),
-            ("x-amzn-identity-auth-domain", AUTH_HOST),
+            ("x-amzn-identity-auth-domain", &auth_host),
             ("cookie", &cookie),
         ],
         body.to_string().into_bytes(),
-    )?;
-    let (status, answer) = moli_net::web(AUTH_HOST, 443, true, request, LIMIT, MAX_BODY).await?;
+    )
+    .map_err(answered)?;
+    let (status, answer) = moli_net::web(&auth_host, 443, true, request, LIMIT, MAX_BODY)
+        .await
+        .map_err(Reach::Unreachable)?;
     let answer: Json = serde_json::from_slice(&answer).unwrap_or(Json::Null);
     if let Some(message) = answer["response"]["error"]["message"].as_str() {
-        bail!("Amazon refused the registration: {message}");
+        return Err(answered(anyhow::anyhow!(
+            "Amazon refused the registration: {message}"
+        )));
     }
     let refresh = answer["response"]["success"]["tokens"]["bearer"]["refresh_token"]
         .as_str()
         .filter(|t| !t.is_empty())
-        .with_context(|| format!("no refresh token in Amazon's answer (HTTP {status})"))?;
+        .with_context(|| format!("no refresh token in Amazon's answer (HTTP {status})"))
+        .map_err(answered)?;
     Ok(Registered {
         refresh_token: refresh.to_owned(),
     })
