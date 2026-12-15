@@ -74,6 +74,8 @@
     { path: 'moli', label: 'commun.nav.assistant', orb: true },
     // The remote needs a television or a speaker chosen for the living room.
     { path: 'salon', label: 'commun.nav.salon', icon: 'remote', shown: () => salonUseful(home.config) },
+    // The house's jukebox (a small service next to Moli, served under /jukebox/).
+    { path: 'jukebox', label: 'commun.nav.jukebox', icon: 'music', shown: () => salonUseful(home.config) },
     { path: 'pieces', label: 'commun.nav.pieces', icon: 'light-group' },
     // The family's days, with a `calendar` driver (the wall's page).
     { path: 'calendrier', label: 'commun.nav.calendrier', icon: 'calendar', shown: () => calendarPresent(hub.drivers) },
@@ -446,6 +448,8 @@
     {#key page}<div class="page-in">
     {#if page === 'salon'}
       <Salon />
+    {:else if page === 'jukebox'}
+      <iframe class="jukebox" src="jukebox/" title={t('commun.nav.jukebox')}></iframe>
     {:else if page === 'pieces'}
       <Pieces {route} />
     {:else if page === 'airzone'}
@@ -977,6 +981,14 @@
 
   /* The calendar fills a wall screen, whatever its width. */
   /* The calendar fills the screen: no room kept below for scrolling. */
+  .jukebox {
+    display: block;
+    width: 100%;
+    height: calc(100dvh - 2rem);
+    min-height: 480px;
+    border: 0;
+    border-radius: 16px;
+  }
   .content.wide {
     max-width: none;
     padding-bottom: 24px;
