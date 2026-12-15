@@ -3,6 +3,7 @@ pub(crate) mod covering;
 pub(crate) mod electrical;
 pub(crate) mod lighting;
 pub(crate) mod lock;
+pub(crate) mod power;
 pub(crate) mod thermostat;
 
 use matter_controller::{AttributePath, Value as Tlv};
@@ -87,6 +88,7 @@ pub(crate) struct Expanded {
     thermostat: Option<thermostat::Thermostat>,
     lock: Option<lock::Lock>,
     electrical: Option<electrical::Electrical>,
+    power: Option<power::Power>,
 }
 
 impl Expanded {
@@ -97,6 +99,7 @@ impl Expanded {
             thermostat: thermostat::Thermostat::discover(endpoint, report),
             lock: lock::Lock::discover(endpoint, report),
             electrical: electrical::Electrical::discover(endpoint, report),
+            power: power::Power::discover(endpoint, report),
         }
     }
     pub(crate) fn points(&self) -> Vec<moli_core::PointSpec> {
@@ -106,6 +109,7 @@ impl Expanded {
             self.thermostat.as_ref().map(thermostat::Thermostat::points),
             self.lock.as_ref().map(lock::Lock::points),
             self.electrical.as_ref().map(electrical::Electrical::points),
+            self.power.as_ref().map(power::Power::points),
         ]
         .into_iter()
         .flatten()
@@ -119,6 +123,7 @@ impl Expanded {
             self.thermostat.as_ref().map(|f| f.paths(ep)),
             self.lock.as_ref().map(|f| f.paths(ep)),
             self.electrical.as_ref().map(|f| f.paths(ep)),
+            self.power.as_ref().map(|f| f.paths(ep)),
         ]
         .into_iter()
         .flatten()
@@ -136,6 +141,7 @@ impl Expanded {
             self.thermostat.as_mut().map(|f| f.update(path, value)),
             self.lock.as_mut().map(|f| f.update(path, value)),
             self.electrical.as_mut().map(|f| f.update(path, value)),
+            self.power.as_mut().map(|f| f.update(path, value)),
         ]
         .into_iter()
         .flatten()
@@ -164,6 +170,7 @@ pub(crate) fn supported_cluster(cluster: u32) -> bool {
             thermostat::CLUSTERS,
             lock::CLUSTERS,
             electrical::CLUSTERS,
+            power::CLUSTERS,
         ]
         .iter()
         .any(|clusters| clusters.contains(&cluster))
@@ -177,6 +184,7 @@ pub(crate) fn metadata_attribute(path: AttributePath) -> bool {
             thermostat::METADATA,
             lock::METADATA,
             electrical::METADATA,
+            power::METADATA,
         ]
         .iter()
         .any(|attrs| attrs.contains(&(path.cluster, path.attribute)))
@@ -189,6 +197,7 @@ pub(crate) fn policy_paths(endpoint: u16, report: &Report) -> Vec<matter_control
         thermostat::METADATA,
         lock::METADATA,
         electrical::METADATA,
+        power::METADATA,
     ]
     .into_iter()
     .flatten()
@@ -285,6 +294,7 @@ pub(crate) fn discovery_paths(report: &Report) -> Option<Vec<matter_controller::
                 thermostat::DISCOVERY,
                 lock::DISCOVERY,
                 electrical::DISCOVERY,
+                power::DISCOVERY,
             ] {
                 for (c, a) in attrs {
                     if *c == cluster {

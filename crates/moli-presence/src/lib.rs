@@ -132,6 +132,31 @@ fn answering_at(table: &str) -> Vec<(Ipv4Addr, String)> {
         .collect()
 }
 
+/// Most hardware addresses remembered (random Wi-Fi addresses change often).
+const MAX_KNOWN: usize = 4096;
+
+/// Addresses answering now that are neither a configured phone nor known yet,
+/// in order. Every answering address becomes known; on the `learning` pass
+/// (first of a run) nothing is reported.
+fn new_devices(
+    known: &mut HashSet<String>,
+    wanted: &HashSet<&String>,
+    answering: &[(Ipv4Addr, String)],
+    learning: bool,
+) -> Vec<String> {
+    let mut fresh = Vec::new();
+    for (_, m) in answering {
+        if wanted.contains(m) || known.contains(m) || known.len() >= MAX_KNOWN {
+            continue;
+        }
+        known.insert(m.clone());
+        if !learning {
+            fresh.push(m.clone());
+        }
+    }
+    fresh
+}
+
 #[derive(Debug)]
 pub struct Presence {
     config: Config,
@@ -231,6 +256,29 @@ async fn run(this: &Presence, ctx: &mut DriverCtx) -> anyhow::Result<()> {
         ctx.upsert_device(machine_device(ctx, id, m));
         ctx.set_availability(id, true);
     }
+    let network = ctx.device_id("network");
+    ctx.upsert_device(Device {
+        id: network.clone(),
+        instance: ctx.instance().clone(),
+        native_name: "Réseau".into(),
+        manufacturer: Some("Moli".into()),
+        model: Some("Réseau".into()),
+        description: None,
+        native_room: None,
+        members: Vec::new(),
+        points: vec![PointSpec {
+            key: "new_device".into(),
+            label: "Nouvel appareil Wi-Fi".into(),
+            kind: Kind::Text,
+            access: Access {
+                read: true,
+                write: false,
+            },
+            unit: None,
+            semantic: Semantic::Other,
+        }],
+    });
+    ctx.set_availability(&network, true);
     ctx.ready();
     let socket = tokio::net::UdpSocket::bind("0.0.0.0:0")
         .await
@@ -244,6 +292,9 @@ async fn run(this: &Presence, ctx: &mut DriverCtx) -> anyhow::Result<()> {
     // A machine is off after two looks without an answer.
     let off_after = Duration::from_secs(this.config.every.saturating_mul(2) + 5);
     let started = Instant::now();
+    // In memory only: the first pass of each run just learns what is there.
+    let mut known: HashSet<String> = HashSet::new();
+    let mut learning = true;
     let mut tick = tokio::time::interval(Duration::from_secs(this.config.every));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -264,7 +315,12 @@ async fn run(this: &Presence, ctx: &mut DriverCtx) -> anyhow::Result<()> {
                 tokio::time::sleep(Duration::from_secs(3)).await;
                 let table = tokio::fs::read_to_string("/proc/net/arp").await.unwrap_or_default();
                 let now = Instant::now();
-                for (ip, m) in answering_at(&table) {
+                let answering = answering_at(&table);
+                for m in new_devices(&mut known, &wanted, &answering, learning) {
+                    ctx.set_state(&network, "new_device", Value::Text(m.into()));
+                }
+                learning = false;
+                for (ip, m) in answering {
                     if machines.iter().any(|(_, x)| x.ip == ip) {
                         machines_seen.insert(ip, now);
                     }
@@ -345,6 +401,35 @@ mod tests {
             Some("aa:bb:cc:dd:ee:ff")
         );
         assert_eq!(mac("nope"), None);
+    }
+
+    #[test]
+    fn only_a_never_seen_stranger_is_new() {
+        let at = |macs: &[&str]| -> Vec<(Ipv4Addr, String)> {
+            macs.iter()
+                .map(|m| (Ipv4Addr::new(192, 168, 0, 9), (*m).to_string()))
+                .collect()
+        };
+        let phone = "aa:aa:aa:aa:aa:01".to_string();
+        let wanted: HashSet<&String> = [&phone].into_iter().collect();
+        let mut known = HashSet::new();
+        // First pass: learn silently, phones included or not.
+        let first = at(&[
+            "aa:aa:aa:aa:aa:01",
+            "bb:bb:bb:bb:bb:01",
+            "bb:bb:bb:bb:bb:02",
+        ]);
+        assert!(new_devices(&mut known, &wanted, &first, true).is_empty());
+        assert_eq!(known.len(), 2, "configured phones are not remembered");
+        // Same again: nothing.
+        assert!(new_devices(&mut known, &wanted, &first, false).is_empty());
+        // A stranger shows up once, then is known.
+        let next = at(&["bb:bb:bb:bb:bb:01", "cc:cc:cc:cc:cc:01"]);
+        assert_eq!(
+            new_devices(&mut known, &wanted, &next, false),
+            ["cc:cc:cc:cc:cc:01"]
+        );
+        assert!(new_devices(&mut known, &wanted, &next, false).is_empty());
     }
 
     #[test]

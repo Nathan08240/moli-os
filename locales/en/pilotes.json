@@ -1041,6 +1041,7 @@
   "pilotes.matter.current": "Current",
   "pilotes.matter.energy": "Energy used",
   "pilotes.matter.energy_returned": "Energy returned",
+  "pilotes.matter.battery": "Battery",
   "pilotes.vicare.temperature_exterieure": "Outside temperature",
   "pilotes.vicare.temperature_retour": "Return temperature",
   "pilotes.vicare.temperature_depart": "Supply temperature",
