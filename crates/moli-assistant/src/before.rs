@@ -25,7 +25,7 @@ const REWORDED: [(&str, &str); 9] = [
     ),
     (
         "Pour la télé, appuie sur une touche avec `key`.",
-        "Pour la télé, appuie sur une touche avec `key` ; pour ouvrir une appli, `set` sur `<id de la télé>/app` avec le nom de l'appli (« YouTube », « Netflix », « Disney+ »), même télé éteinte. Pour de la musique, `set` sur le `play` d'une enceinte de la pièce, avec ce qu'on cherche (un genre, un artiste, une playlist, une radio) ; pour l'arrêter, `playing` à false.",
+        "Pour la télé, appuie sur une touche avec `key` ; pour ouvrir une appli, `set` sur `<id de la télé>/app` avec le nom exact d'une appli de la liste du point `apps` de la télé (lis-la avec `get_device`, n'invente jamais un nom) : Nuvio, YouTube, Jellyfin, Crunchyroll ou Disney+ sont des applis de la télé, jamais des appareils ; même télé éteinte. Pour de la musique, `set` sur le `play` d'une enceinte de la pièce, avec ce qu'on cherche (un genre, un artiste, une playlist, une radio) ; pour l'arrêter, `playing` à false.",
     ),
     (
         "appelle `set` tout de suite, sur une valeur marquée ✎ dans l'inventaire.",
