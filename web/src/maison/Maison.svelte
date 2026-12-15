@@ -449,7 +449,7 @@
     {#if page === 'salon'}
       <Salon />
     {:else if page === 'jukebox'}
-      <iframe class="jukebox" src="jukebox/" title={t('commun.nav.jukebox')}></iframe>
+      <iframe class="jukebox" src={location.hostname.endsWith('.nbrcs.pro') ? 'jukebox/' : `http://${location.hostname}:8796/`} title={t('commun.nav.jukebox')}></iframe>
     {:else if page === 'pieces'}
       <Pieces {route} />
     {:else if page === 'airzone'}
