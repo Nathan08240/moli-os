@@ -635,6 +635,8 @@
   "pilotes.androidtv.tele": "Android TV",
   "pilotes.androidtv.volume": "Volume",
   "pilotes.androidtv.bluetooth": "Bluetooth",
+  "pilotes.androidtv.enceinte_bluetooth": "Bluetooth speaker connected",
+  "pilotes.androidtv.pilotage_adb": "ADB control",
   "pilotes.androidtv.adb_absent": "ADB is not connected: the volume and Bluetooth go through it",
   "pilotes.androidtv.adb_ordre_non_suivi": "ADB isn't responding, the order was not given",
   "pilotes.androidtv.lien_invalide": "link refused: a scheme, \"://\", then no space nor quote",

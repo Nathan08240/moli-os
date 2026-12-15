@@ -456,6 +456,9 @@ pub const APPS: &str = "pm list packages -3 -e; echo MOLI_APPS_ALL; pm list pack
 pub const LEVELS: &str = "cmd media_session volume --stream 3 --get; echo MOLI_BLUETOOTH; settings get global bluetooth_on";
 /// The media volume alone, read before setting it (its range varies by TV).
 pub const VOLUME: &str = "cmd media_session volume --stream 3 --get";
+/// How many Bluetooth speakers (A2DP) the sound may go to: one connected
+/// counts once or more (a TV keeps their history apart).
+pub const A2DP: &str = "dumpsys audio | grep -c 'DeviceInfo: type:0x80 (bt_a2dp)'";
 
 /// What an order asks of the TV over ADB.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -799,6 +802,13 @@ pub fn levels(out: &str) -> (Option<u8>, Option<bool>) {
         _ => None,
     };
     (volume(volume_part).map(percent), bluetooth)
+}
+
+/// Whether a Bluetooth speaker is connected, from [`A2DP`]' count; `None`
+/// when the TV said something else.
+#[must_use]
+pub fn a2dp(out: &str) -> Option<bool> {
+    out.trim().parse::<u32>().ok().map(|n| n > 0)
 }
 
 /// The shell command that switches Bluetooth on or off.
@@ -1215,5 +1225,12 @@ Audio playback (lastly played comes first)
             (None, Some(false))
         );
         assert_eq!(levels("MOLI_BLUETOOTH\nnull\n"), (None, None));
+    }
+
+    #[test]
+    fn a_connected_speaker_is_counted() {
+        assert_eq!(a2dp("2\n"), Some(true));
+        assert_eq!(a2dp("0"), Some(false));
+        assert_eq!(a2dp("/system/bin/sh: dumpsys: not found"), None);
     }
 }
