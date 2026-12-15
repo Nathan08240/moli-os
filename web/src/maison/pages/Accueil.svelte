@@ -472,7 +472,7 @@
     <Routines />
   {:else if id === 'charts'}
     {#each cfg.charts ?? [] as c, i (i)}
-      <HistoryChart title={c.title} minutes={c.minutes ?? 60} points={c.points ?? []} />
+      <HistoryChart title={c.title} minutes={c.minutes ?? 60} points={c.points ?? []} windows={c.windows ?? []} />
     {/each}
   {:else if id === 'robot'}
     {#each robots as robot (robot.id)}

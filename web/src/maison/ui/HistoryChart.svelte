@@ -11,11 +11,16 @@
    *  (`charts`): 8 points at most, from 1 minute to a week. `shown`: a
    *  point drawn in another unit, `{ point: { unit, factor } }` (a box's
    *  rates in Mbit/s, whatever their own unit). */
-  let { title, minutes = 60, points = [], shown = {} } = $props();
+  let { title, minutes = 60, points = [], shown = {}, windows = [] } = $props();
+  // `windows` (minutes, e.g. [1440, 10080, 43200]): the card lets the
+  // viewer pick how far back it looks; `minutes` is the one shown first.
+  let pick = $state(null);
+  const choices = $derived((Array.isArray(windows) ? windows : []).map(Number).filter((m) => m >= 1 && m <= 43_200).slice(0, 5));
+  const wordOf = (m) => (m < 60 ? `${m} min` : m <= 1440 ? `${m / 60} h` : `${Math.round(m / 1440)} j`);
 
   const MAX_POINTS = 8;
   const COLORS = ['var(--cool)', 'var(--warm)', 'var(--alert)', 'var(--good)', 'var(--sun)', 'var(--ink-3)', 'var(--warm-ink)', 'var(--ink)'];
-  const window_ = $derived(Math.min(10_080, Math.max(1, Number(minutes) || 60)));
+  const window_ = $derived(Math.min(choices.length ? 43_200 : 10_080, Math.max(1, Number(pick ?? minutes) || 60)));
   const split = (p) => [p.slice(0, p.indexOf('/')), p.slice(p.indexOf('/') + 1)];
   // A point is `device/key`; once the house is known, one it does not have
   // is left aside (and said so below the chart).
@@ -67,6 +72,14 @@
     failed = got.length > 0 && got.every((s) => s == null);
     series = next;
   }
+
+  // Another window picked: read it now.
+  let first = true;
+  $effect(() => {
+    void window_;
+    if (first) first = false;
+    else load();
+  });
 
   // Read again on its own while the page is seen; a hidden tab asks
   // nothing (a small machine serves every open screen), and catches up
@@ -160,7 +173,16 @@
 </script>
 
 <section class="card hchart">
-  <div class="card-head"><h2><Icon name="history" size={18} />{title}</h2></div>
+  <div class="card-head">
+    <h2><Icon name="history" size={18} />{title}</h2>
+    {#if choices.length > 1}
+      <div class="windows" role="group">
+        {#each choices as m (m)}
+          <button class:on={window_ === m} onclick={() => (pick = m)} aria-pressed={window_ === m}>{wordOf(m)}</button>
+        {/each}
+      </div>
+    {/if}
+  </div>
   {#if failed}
     <p class="muted">{t('moli.historique.indisponible')}</p>
   {:else}
@@ -210,6 +232,30 @@
 <style>
   /* The charts (one per unit) side by side when the card is wide, stacked
      when it is not: no long scroll for a few curves. */
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .windows {
+    display: flex;
+    gap: 4px;
+  }
+  .windows button {
+    border: 0;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font: inherit;
+    font-size: 0.85rem;
+    background: var(--surface-2, #0000000d);
+    color: inherit;
+    cursor: pointer;
+  }
+  .windows button.on {
+    background: var(--warm-soft, #f5ae4c33);
+    font-weight: 600;
+  }
   .groups {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
