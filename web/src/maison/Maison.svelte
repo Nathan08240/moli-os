@@ -25,6 +25,7 @@
   import { isAlarm } from './lib/alarm.js';
   import Energie from './pages/Energie.svelte';
   import Tableau from './pages/Tableau.svelte';
+  import Tablette from './pages/Tablette.svelte';
   import Impression from './pages/Impression.svelte';
   import Pac from './pages/Pac.svelte';
   import Dehors from './pages/Dehors.svelte';
@@ -470,6 +471,11 @@
       <Energie />
     {:else if page === 'pac'}
       <Pac />
+    {:else if page === 'tableau' && innerWidth < 1500}
+      <!-- A tablet (not the 1080p TV): its own layout, in the screen's size. -->
+      <Tablette />
+    {:else if page === 'tablette'}
+      <Tablette />
     {:else if page === 'tableau'}
       <Tableau />
     {:else if page === 'impression'}

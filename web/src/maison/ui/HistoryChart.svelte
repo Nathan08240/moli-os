@@ -36,7 +36,9 @@
   const unitOf = (p) => (Object.hasOwn(shown, p) && shown[p]?.unit ? shown[p].unit : (specOf(p)?.unit ?? ''));
   const labelOf = (p) => {
     const [id, key] = split(p);
-    return `${nameOf(id)} ▸ ${specOf(p)?.label ?? key}`;
+    const label = specOf(p)?.label ?? key;
+    // « Température salon ▸ Température » says it twice.
+    return nameOf(id).toLowerCase().startsWith(label.toLowerCase()) ? nameOf(id) : `${nameOf(id)} ▸ ${label}`;
   };
   const now = (p) => {
     const [id, key] = split(p);
@@ -130,8 +132,16 @@
   const scale = (g) => {
     const vs = g.curves.filter((c) => !hidden.has(c.point)).flatMap((c) => c.pts.map((p) => p[1]));
     if (!vs.length || !span) return null;
-    let lo = Math.min(0, ...vs);
+    // A temperature or a humidity moves by a few units: fitted to its range,
+    // not drawn flat from zero.
+    const fitted = g.unit === '°C' || g.unit === '%';
+    let lo = fitted ? Math.min(...vs) : Math.min(0, ...vs);
     let hi = Math.max(...vs);
+    if (fitted) {
+      const pad = Math.max((hi - lo) * 0.25, g.unit === '°C' ? 0.5 : 2);
+      lo -= pad;
+      hi += pad;
+    }
     if (hi === lo) hi = lo + 1;
     return { lo, hi };
   };

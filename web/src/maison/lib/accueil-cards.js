@@ -37,7 +37,8 @@ registerCard({ id: 'warmth', home: 'warmth', wide: true, first: true, shown: (c)
 registerCard({ id: 'weather', shown: (c) => !!c.out.weather });
 registerCard({ id: 'lights', home: 'lights', wide: true });
 registerCard({ id: 'scenes', home: 'lights', wide: true });
-registerCard({ id: 'mood', home: 'lights', wide: true, shown: (c) => !!c.mood });
+// home.json `"ambiance": false` hides the ambiances strip under the lights.
+registerCard({ id: 'mood', home: 'lights', wide: true, shown: (c) => !!c.mood && c.cfg.ambiance !== false });
 registerCard({ id: 'energy', home: 'energy', shown: page('energie') });
 registerCard({ id: 'charts', home: 'charts', shown: (c) => (c.cfg.charts ?? []).length > 0 });
 registerCard({ id: 'routines', home: 'routines' });
