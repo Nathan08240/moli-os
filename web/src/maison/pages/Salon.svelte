@@ -93,7 +93,7 @@
 <div class="salon">
   <header class="head">
     <h1 class="page-title">{t('salon.titre')}</h1>
-    <p class="page-sub">{t('salon.sous_titre')}</p>
+    <p class="page-sub">{t('salon.sous_titre')} · <a href="#/jukebox">{t('commun.nav.jukebox')}</a></p>
   </header>
 
   <div class="layout">

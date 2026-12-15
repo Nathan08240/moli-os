@@ -44,6 +44,7 @@ registerCard({ id: 'charts', home: 'charts', wide: true, shown: (c) => (c.cfg.ch
 registerCard({ id: 'routines', home: 'routines' });
 registerCard({ id: 'climate', home: 'climate', wide: true, shown: (c) => (c.cfg.favorites?.climate ?? []).length > 0 });
 registerCard({ id: 'robot', home: 'robot', shown: (c) => c.robots.length > 0 });
+registerCard({ id: 'jukebox', home: 'jukebox', tiny: true, shown: page('jukebox') });
 registerCard({ id: 'doorbell', home: 'doorbell', shown: (c) => !!c.bell });
 registerCard({ id: 'remote', home: 'remote', tiny: true, shown: page('salon') });
 registerCard({ id: 'outside', home: 'outdoor', tiny: true, shown: page('dehors') });

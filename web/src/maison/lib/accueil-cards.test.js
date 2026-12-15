@@ -27,7 +27,7 @@ after(async () => {
 });
 
 test('the names home lists come from the registry, in the house order', () => {
-  assert.deepEqual(homeNames(), ['warmth', 'lights', 'energy', 'charts', 'routines', 'climate', 'robot', 'doorbell', 'remote', 'outdoor']);
+  assert.deepEqual(homeNames(), ['warmth', 'lights', 'energy', 'charts', 'routines', 'climate', 'robot', 'jukebox', 'doorbell', 'remote', 'outdoor']);
   assert.deepEqual(HOME_CARDS, homeNames());
 });
 
@@ -49,6 +49,7 @@ test('the blocks keep their place and size', () => {
     { id: 'routines' },
     { id: 'climate', wide: true },
     { id: 'robot' },
+    { id: 'jukebox', tiny: true },
     { id: 'doorbell' },
     { id: 'remote', tiny: true },
     { id: 'outside', tiny: true },

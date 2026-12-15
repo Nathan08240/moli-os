@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import AppVersion from '../ui/AppVersion.svelte';
+  import JukeboxCard from '../ui/JukeboxCard.svelte';
   import { home, hub, value, device, hidden, isOn, clock, num, relative, lastSeen, roomList, lampsOf, nameOf, doorOpen, leak, lowBattery, deviceKind, alarmDevices, act, pending, roomOf, protectedRoom } from '../lib/home.svelte.js';
   import { isPrinter, phase } from '../lib/printers.js';
   import { heatsOnly } from '../lib/radiator.js';
@@ -507,6 +508,8 @@
       {/if}
       <p class="muted small">{passage ? t('maison.accueil.dernier_passage', { when: relative(passage, home.now) }) : t('maison.accueil.personne')}</p>
     </section>
+  {:else if id === 'jukebox'}
+    <JukeboxCard />
   {:else if id === 'remote'}
     <a class="card remote" href="#/salon">
       <span class="tv-object" aria-hidden="true">
