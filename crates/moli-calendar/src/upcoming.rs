@@ -167,7 +167,7 @@ fn view(calendar: &CalendarConfig, file: Read, today: Date, until: Date) -> Cale
             let events = times
                 .into_iter()
                 .map(|(from, to, name)| EventView {
-                    name: name.to_owned(),
+                    name: calendar.title(name),
                     first: from.to_string(),
                     // `to` is the day after the last one; a one-day event
                     // has `to` = `from` + 1.
@@ -228,6 +228,8 @@ mod tests {
             online: false,
             color: None,
             person: None,
+            title_fields: Vec::new(),
+            title_separator: None,
         }
     }
 

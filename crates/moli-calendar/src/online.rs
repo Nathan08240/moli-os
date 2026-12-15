@@ -318,6 +318,8 @@ mod tests {
             online: true,
             color: None,
             person: None,
+            title_fields: Vec::new(),
+            title_separator: None,
         };
         let mut fetched = Fetched::default();
         let url = format!("http://127.0.0.1:{port}/secret-token/basic.ics");
@@ -364,6 +366,8 @@ mod tests {
             online: true,
             color: None,
             person: None,
+            title_fields: Vec::new(),
+            title_separator: None,
         };
         let mut fetched = Fetched::default();
         fetched

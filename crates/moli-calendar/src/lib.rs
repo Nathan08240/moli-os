@@ -87,9 +87,42 @@ pub struct CalendarConfig {
     /// "Alex"` on each): one chip and one column for them on the page.
     #[serde(default)]
     pub person: Option<String>,
+    /// Titles made of fields (a work calendar's `Client | Site | Project |
+    /// Task (id) | Status`): the fields shown, counted from 1, joined by
+    /// « · » (`title_fields = [2, 4]`). A title with fewer fields shows them
+    /// all. Empty fields and an id in brackets ending a field are left out.
+    #[serde(default)]
+    pub title_fields: Vec<usize>,
+    /// What separates those fields; `|` when not given.
+    #[serde(default)]
+    pub title_separator: Option<String>,
 }
 
 impl CalendarConfig {
+    /// An event's title as the calendar shows it (see [`Self::title_fields`]).
+    #[must_use]
+    pub fn title(&self, name: &str) -> String {
+        let Some(&last) = self.title_fields.iter().max() else {
+            return name.to_owned();
+        };
+        let fields: Vec<&str> = name
+            .split(self.title_separator.as_deref().unwrap_or("|"))
+            .map(|f| without_id(f.trim()))
+            .filter(|f| !f.is_empty())
+            .collect();
+        if fields.is_empty() {
+            return name.trim().to_owned();
+        }
+        if fields.len() < last {
+            return fields.join(" · ");
+        }
+        self.title_fields
+            .iter()
+            .filter_map(|&n| fields.get(n.checked_sub(1)?).copied())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
     /// Its file in the data folder, as declared or by default.
     #[must_use]
     pub fn file_name(&self) -> String {
@@ -103,6 +136,20 @@ impl CalendarConfig {
     pub fn url_secret(&self) -> String {
         format!("url_{}", self.id)
     }
+}
+
+/// A field without the id in brackets that ends it (`Task (1a2b-…)`): hex
+/// digits and dashes, at least 8 of them.
+fn without_id(field: &str) -> &str {
+    if let Some(open) = field.rfind('(')
+        && field.ends_with(')')
+    {
+        let inside = &field[open + 1..field.len() - 1];
+        if inside.len() >= 8 && inside.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+            return field[..open].trim_end();
+        }
+    }
+    field
 }
 
 /// An online calendar is fetched again this often.
@@ -688,7 +735,28 @@ mod tests {
             online: false,
             color: None,
             person: None,
+            title_fields: Vec::new(),
+            title_separator: None,
         }
+    }
+
+    #[test]
+    fn a_title_made_of_fields_keeps_the_ones_chosen() {
+        let work = CalendarConfig {
+            title_fields: vec![2, 4],
+            ..calendar("travail", "calendars/travail.ics")
+        };
+        assert_eq!(
+            work.title("UNI | Bureau | PROJ-1 | Gestion des indicatifs (49078045-1658-4e38-bffd-4ef717f7d764) | A faire | | |"),
+            "Bureau · Gestion des indicatifs"
+        );
+        // Fewer fields than asked: all of them, without the empty ones.
+        assert_eq!(work.title("| Absences | R.T.T. | | |"), "Absences · R.T.T.");
+        assert_eq!(work.title("Dentiste"), "Dentiste");
+        // A bracket that is not an id stays.
+        assert_eq!(work.title("a | b (bis) | c | d"), "b (bis) · d");
+        // Without `title_fields`, the title as written.
+        assert_eq!(calendar("x", "x.ics").title("a | b"), "a | b");
     }
 
     fn config(calendars: Vec<CalendarConfig>) -> Config {

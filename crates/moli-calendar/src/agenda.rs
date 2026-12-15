@@ -876,7 +876,7 @@ impl crate::Calendar {
                     times.truncate(MAX_TIMES);
                     events.extend(times.into_iter().map(|o| EventView {
                         calendar: calendar.id.clone(),
-                        name: o.name,
+                        name: calendar.title(&o.name),
                         location: o.location,
                         all_day: matches!(o.start, Moment::Day(_)),
                         start: shown(o.start, &zone),
@@ -1122,6 +1122,8 @@ RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR\r\nEND:VEVENT\r\n";
                         online: true,
                         color: Some("#e4572e".into()),
                         person: None,
+                        title_fields: Vec::new(),
+                        title_separator: None,
                     },
                     crate::CalendarConfig {
                         id: "ecole".into(),
@@ -1131,6 +1133,8 @@ RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR\r\nEND:VEVENT\r\n";
                         online: false,
                         color: None,
                         person: None,
+                        title_fields: Vec::new(),
+                        title_separator: None,
                     },
                 ],
                 school_holidays_quiet: false,

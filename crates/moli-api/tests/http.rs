@@ -3829,6 +3829,8 @@ async fn the_household_reads_the_calendars_ahead_and_a_guest_does_not() {
         online: false,
         color: None,
         person: None,
+        title_fields: Vec::new(),
+        title_separator: None,
     };
     let mut online = declared("famille", false);
     online.online = true;
