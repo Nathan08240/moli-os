@@ -76,6 +76,11 @@ pub struct Config {
     /// name. A command by package still opens them.
     #[serde(default)]
     pub hidden_apps: Vec<String>,
+    /// The names to show for some apps, by package (`app_names =
+    /// { "com.nuvio.tv" = "Nuvio" }`), instead of the one guessed from the
+    /// package. The app opens by that name too.
+    #[serde(default)]
+    pub app_names: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -458,6 +463,14 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
         adb_key,
         &config.hidden_apps,
         Levels::Read,
+    );
+    android.name_apps(
+        config
+            .app_names
+            .iter()
+            .map(|(package, name)| (package.clone(), name.trim().to_owned()))
+            .filter(|(_, name)| !name.is_empty() && !name.contains(['=', '\n']))
+            .collect(),
     );
     let id = ctx.device_id(&config.host);
     ctx.upsert_device(device(ctx, &id, config.overlay, config.adb));

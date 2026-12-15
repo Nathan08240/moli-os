@@ -200,6 +200,9 @@ pub struct Android {
     levels: (Option<u8>, Option<bool>),
     /// Packages (or names) the house does not want in the `apps` point.
     hidden_apps: Vec<String>,
+    /// The names the house gives some apps (package, name), instead of the
+    /// one guessed from the package (`tv.twitch.android.app` → « App »).
+    app_names: Vec<(String, String)>,
     /// What was last published, and when.
     shown: Option<(cast::Playing, Instant)>,
     /// The key held down, since when.
@@ -220,10 +223,10 @@ pub struct Android {
 
 /// The `apps` point: « name=package » per line, sorted by name (the
 /// convention the Salon page reads from an Apple TV as well).
-fn apps_text(packages: &[String]) -> String {
+fn apps_text(packages: &[String], names: &[(String, String)]) -> String {
     let mut listed: Vec<(String, &str)> = packages
         .iter()
-        .map(|p| (remote::app_name(p), p.as_str()))
+        .map(|p| (name_of(p, names), p.as_str()))
         .collect();
     listed.sort_by_key(|a| a.0.to_lowercase());
     listed
@@ -231,6 +234,14 @@ fn apps_text(packages: &[String]) -> String {
         .map(|(name, package)| format!("{name}={package}"))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// An app's name: the house's own for its package, else the one guessed.
+fn name_of(package: &str, names: &[(String, String)]) -> String {
+    names
+        .iter()
+        .find(|(p, _)| p == package)
+        .map_or_else(|| remote::app_name(package), |(_, name)| name.clone())
 }
 
 /// Hide the apps a house does not use, by package or by displayed name. Only
@@ -340,6 +351,7 @@ impl Android {
                 apps: Vec::new(),
                 levels: (None, None),
                 hidden_apps: hidden_apps.to_vec(),
+                app_names: Vec::new(),
                 shown: None,
                 held: None,
                 pending: None,
@@ -412,7 +424,8 @@ impl Android {
             return None;
         }
         if let Some(package) = self.apps.iter().find(|p| {
-            p.as_str() == target || remote::app_name(p).to_lowercase() == target.to_lowercase()
+            p.as_str() == target
+                || name_of(p, &self.app_names).to_lowercase() == target.to_lowercase()
         }) {
             return Some(package.clone());
         }
@@ -787,7 +800,16 @@ impl Android {
     }
 
     fn publish_apps(&self, ctx: &DriverCtx, id: &DeviceId) {
-        ctx.set_state(id, "apps", Value::Text(apps_text(&self.apps).into()));
+        ctx.set_state(
+            id,
+            "apps",
+            Value::Text(apps_text(&self.apps, &self.app_names).into()),
+        );
+    }
+
+    /// The names the house gives some apps (`app_names`), by package.
+    pub fn name_apps(&mut self, names: Vec<(String, String)>) {
+        self.app_names = names;
     }
 
     pub async fn on(&mut self, up: Up, ctx: &DriverCtx, id: &DeviceId) {
@@ -1305,6 +1327,7 @@ mod tests {
             apps: Vec::new(),
             levels: (None, None),
             hidden_apps: Vec::new(),
+            app_names: Vec::new(),
             shown: None,
             held: None,
             pending: None,
@@ -1341,7 +1364,7 @@ mod tests {
         android.apps = vec!["tv.molotov.app".into(), "org.example.playtv".into()];
         // The buttons and the launch command come from the same list.
         assert_eq!(
-            apps_text(&android.apps),
+            apps_text(&android.apps, &[]),
             "Molotov=tv.molotov.app\nPlaytv=org.example.playtv"
         );
         assert_eq!(
@@ -1366,7 +1389,26 @@ mod tests {
         let hidden = vec!["org.example.tvremote".to_owned(), "Music".to_owned()];
         let shown = visible_apps(apps, &hidden);
         assert_eq!(shown, vec!["tv.molotov.app".to_owned()]);
-        assert_eq!(apps_text(&shown), "Molotov=tv.molotov.app");
+        assert_eq!(apps_text(&shown, &[]), "Molotov=tv.molotov.app");
+    }
+
+    #[test]
+    fn the_house_names_an_app_and_opens_it_by_that_name() {
+        let (tx, _orders) = mpsc::channel(8);
+        let mut android = paired(tx);
+        android.apps = vec!["tv.twitch.android.app".into(), "com.nuvio.tv".into()];
+        android.name_apps(vec![
+            ("tv.twitch.android.app".into(), "Twitch".into()),
+            ("com.nuvio.tv".into(), "Nuvio".into()),
+        ]);
+        assert_eq!(
+            apps_text(&android.apps, &android.app_names),
+            "Nuvio=com.nuvio.tv\nTwitch=tv.twitch.android.app"
+        );
+        assert_eq!(
+            android.package_of("twitch").as_deref(),
+            Some("tv.twitch.android.app")
+        );
     }
 
     #[tokio::test]
