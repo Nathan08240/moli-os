@@ -11,7 +11,8 @@
    *  what each part drew in it. */
   /** `stackGas`: a house read a day late, nothing live (Linky, Gazpar): its
    *  gas stacks above the electricity. Elsewhere gas stays apart, as always. */
-  let { range = 'day', by = 'devices', stackGas = false } = $props();
+  /** `only`: 'electricity' or 'gas' draws that energy alone (its own chart). */
+  let { range = 'day', by = 'devices', stackGas = false, only = null } = $props();
 
   const RANGES = {
     hour: { step: 'hour', count: 24 },
@@ -51,7 +52,7 @@
 
   // The gas meters, on top of the electricity (the total is then both).
   const gas = $derived(
-    stackGas ? meters.filter((m) => m.role === 'gas').map((m) => ({ id: m.id, name: m.name, color: GAS, gas: true })) : [],
+    (stackGas || only === 'gas') && only !== 'electricity' ? meters.filter((m) => m.role === 'gas').map((m) => ({ id: m.id, name: m.name, color: GAS, gas: true })) : [],
   );
   const electricity = $derived.by(() => {
     // Without circuits nor measured appliances, the parts would be the whole
@@ -68,7 +69,7 @@
       color: /hc|creuse/i.test(m.id + m.name) ? 'var(--cool)' : 'var(--warm)',
     }));
   });
-  const series = $derived([...electricity, ...gas]);
+  const series = $derived([...(only === 'gas' ? [] : electricity), ...gas]);
 
   const amount = (bucket, s) => {
     if (s.kwh) return { kwh: s.kwh(bucket), cost: s.cost(bucket) ?? undefined };
@@ -138,12 +139,12 @@
 
   // Days a late meter never told (Enedis or GRDF down): marked, and named
   // under the chart, rather than a silent hole.
-  const holes = $derived(gaps(report, { gas: stackGas }));
+  const holes = $derived(gaps(report, { gas: stackGas || only === 'gas' }));
   const HOLE = 0.12;
   const shortDay = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', timeZone: tz });
   // The last gas day GRDF has told stops at 6 am: that day's gas is only its
   // first hours, hatched in grey so the short bar does not read as a quiet day.
-  const partial = $derived(stackGas ? partialGasDay(report) : -1);
+  const partial = $derived(stackGas || only === 'gas' ? partialGasDay(report) : -1);
   // Its own id: two charts on a page would otherwise share one pattern.
   const hatch = `gaz-partiel-${Math.random().toString(36).slice(2, 8)}`;
   const runText = (r) => (r.days === 1 ? shortDay(r.from) : t('energie.chart.du_au', { from: shortDay(r.from), to: shortDay(r.to), n: r.days }));

@@ -453,5 +453,8 @@
   "energie.prix.tous_toml": "Chaque compteur a son prix dans moli.toml : un prix choisi ici ne vaudrait que pour un compteur sans prix.",
   "energie.prix.toml": "Dans moli.toml : {list}",
   "energie.prix.compteur": "{name} {price} {cur}/kWh",
-  "energie.histo.note_compteurs": "Ce que relèvent les compteurs."
+  "energie.histo.note_compteurs": "Ce que relèvent les compteurs.",
+  "energie.fuel.elec": "Électricité",
+  "energie.fuel.gaz": "Gaz",
+  "energie.fuel.dernier": "Dernier jour connu"
 }

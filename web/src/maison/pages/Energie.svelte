@@ -307,6 +307,82 @@
 
   {#if !s}
     <p class="muted">{energy.missing ? t('energie.aucun_compteur') : t('energie.chargement')}</p>
+  {:else if late}
+    <!-- Meters a day late: electricity and gas, each in its own column. -->
+    <div class="seg lateseg" role="group" aria-label={t('energie.periode')}>
+      {#each RANGES.filter(([k]) => k !== 'hour') as [key, label] (key)}
+        <button class:on={(range === 'hour' ? 'day' : range) === key} onclick={() => (picked = key)}>{t(label)}</button>
+      {/each}
+    </div>
+    <div class="fuels">
+      <section class="card fuel">
+        <h2><Icon name="bolt" size={18} />{t('energie.fuel.elec')}</h2>
+        <div class="stats">
+          {#if elecDay}
+            {@const vs = vsUsual(elecDay)}
+            <div>
+              <span class="eyebrow">{t('energie.fuel.dernier')}</span>
+              <strong class="big num">{kwh(elecDay.amount.kwh)} <small>kWh</small></strong>
+              <span class="muted small">{dayText(elecDay.day)}</span>
+              <div class="row">
+                {#if elecDay.amount.cost != null}<b class="num">{euros(elecDay.amount.cost, cur)}</b>{/if}
+                {#if vs != null}<span class="chip {trendTone(vs)}">{t('energie.dernier.vs_habituel', { n: `${vs > 0 ? '+' : ''}${vs}` })}</span>{/if}
+              </div>
+            </div>
+          {/if}
+          <div>
+            <span class="eyebrow">{t('energie.mois.titre')}</span>
+            <strong class="big num">{euros(s.month.total.cost, cur)}</strong>
+            <span class="muted small num">{t('energie.gaz.detail_mois', { kwh: kwh(s.month.total.kwh) })}</span>
+            <div class="row">
+              {#if s.month_projection}
+                <span class="muted num small">
+                  {#if s.monthly_fee != null && s.month_projection.cost != null}
+                    {t('energie.mois.facture', { bill: euros(s.month_projection.cost + s.monthly_fee, cur) })}
+                  {:else}
+                    {t('energie.mois.fin', { cost: euros(s.month_projection.cost, cur) })}
+                  {/if}
+                </span>
+              {/if}
+              {#if monthDelta != null}<span class="chip {trendTone(monthDelta)}">{t('energie.mois.vs', { n: `${monthDelta > 0 ? '+' : ''}${monthDelta}` })}</span>{/if}
+              {#if yearBought}<span class="chip {trendTone(yearBought.pct)}">{t('energie.mois.vs_an', { n: `${yearBought.pct > 0 ? '+' : ''}${yearBought.pct}`, mois: monthName(yearBought.month) })}</span>{/if}
+            </div>
+            {#if elecDay}<span class="muted small">{t('energie.dernier.jusqu_au', { day: shortDay(elecDay.day) })}</span>{/if}
+          </div>
+        </div>
+        <EnergyChart range={range === 'hour' ? 'day' : range} by="tariff" only="electricity" />
+      </section>
+
+      {#if s.month.gas}
+        <section class="card fuel">
+          <h2><Icon name="fire" size={18} />{t('energie.fuel.gaz')}</h2>
+          <div class="stats">
+            {#if gasDay}
+              {@const vs = vsUsual(gasDay)}
+              <div>
+                <span class="eyebrow">{t('energie.fuel.dernier')}</span>
+                <strong class="big num">{kwh(gasDay.amount.kwh)} <small>kWh</small></strong>
+                <span class="muted small">{dayText(gasDay.day)}</span>
+                <div class="row">
+                  {#if gasDay.amount.cost != null}<b class="num">{euros(gasDay.amount.cost, cur)}</b>{/if}
+                  {#if vs != null}<span class="chip {trendTone(vs)}">{t('energie.dernier.vs_habituel', { n: `${vs > 0 ? '+' : ''}${vs}` })}</span>{/if}
+                </div>
+              </div>
+            {/if}
+            <div>
+              <span class="eyebrow">{t('energie.mois.titre')}</span>
+              <strong class="big num">{s.month.gas.cost != null ? euros(s.month.gas.cost, cur) : `${kwh(s.month.gas.kwh)} kWh`}</strong>
+              <span class="muted small num">{t('energie.gaz.detail_mois', { kwh: kwh(s.month.gas.kwh) })}</span>
+              <div class="row">
+                {#if s.gas_projection?.cost != null}<span class="muted num small">{t('energie.mois.fin', { cost: euros(s.gas_projection.cost, cur) })}</span>{/if}
+              </div>
+              {#if gasDay}<span class="muted small">{t('energie.dernier.jusqu_au', { day: shortDay(gasDay.day) })}</span>{/if}
+            </div>
+          </div>
+          <EnergyChart range={range === 'hour' ? 'day' : range} only="gas" />
+        </section>
+      {/if}
+    </div>
   {:else}
     <div class="heads">
       {#if late}
@@ -602,6 +678,41 @@
     font-size: 13px;
     font-weight: 650;
     text-decoration: none;
+  }
+
+  .lateseg {
+    align-self: flex-start;
+    width: fit-content;
+  }
+
+  .fuels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+
+  .fuel h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 16px;
+    font-size: 18px;
+  }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    gap: 20px;
+    margin-bottom: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .stats > div {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .heads {
