@@ -542,6 +542,10 @@
 {/snippet}
 
 <style>
+  /* A card whose block has nothing to show (no scene yet): no empty box. */
+  .card:empty {
+    display: none;
+  }
   .cam-live {
     border-radius: var(--r-md, 14px);
     overflow: hidden;
