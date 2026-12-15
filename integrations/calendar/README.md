@@ -48,6 +48,12 @@ sinon il compte pour la journée.
 pro…) : `person = "Alex"` sur chacun, et la page n'en montre qu'une pastille et qu'une
 colonne, dans une seule couleur.
 
+`title_fields` (facultatif) : pour des titres faits de champs, comme ceux d'un agenda de travail
+(« Client | Bureau | Projet | Tâche (id) | Statut ») : les champs montrés, comptés à partir de 1,
+joints par « · » (`title_fields = [2, 4]` donne « Bureau · Tâche »). Un titre qui a moins de
+champs les montre tous. Les champs vides et un identifiant entre parenthèses en fin de champ sont
+retirés. `title_separator` : le séparateur, `|` par défaut.
+
 - `on` : un événement aujourd'hui ; `event` : son nom (plusieurs : séparés par des virgules) ;
 - `next`, `next_event`, `next_days` : le prochain événement qui commence après aujourd'hui (date
   `AAAA-MM-JJ`, nom, jours d'ici là).
