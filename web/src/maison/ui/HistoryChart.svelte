@@ -164,8 +164,10 @@
   {#if failed}
     <p class="muted">{t('moli.historique.indisponible')}</p>
   {:else}
+    <div class="groups">
     {#each groups as g (g.unit)}
       {@const sc = scale(g)}
+      <div class="group">
       <svg viewBox="0 0 {W} {H}" role="img" aria-label={g.curves.map((c) => labelOf(c.point)).join(', ')}>
         {#if sc}
           {#each [0, 0.5, 1] as f}
@@ -196,7 +198,9 @@
           </li>
         {/each}
       </ul>
+      </div>
     {/each}
+    </div>
   {/if}
   {#if leftOut.length}
     <p class="muted small left-out">{t('moli.historique.ecartes', { points: leftOut.join(', ') })}</p>
@@ -204,6 +208,16 @@
 </section>
 
 <style>
+  /* The charts (one per unit) side by side when the card is wide, stacked
+     when it is not: no long scroll for a few curves. */
+  .groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 8px 24px;
+  }
+  .group {
+    min-width: 0;
+  }
   /* Spaced like the other cards of its column. */
   .hchart {
     margin-top: 20px;
