@@ -45,7 +45,7 @@ test('the blocks keep their place and size', () => {
     { id: 'scenes', wide: true },
     { id: 'mood', wide: true },
     { id: 'energy' },
-    { id: 'charts' },
+    { id: 'charts', wide: true },
     { id: 'routines' },
     { id: 'climate', wide: true },
     { id: 'robot' },

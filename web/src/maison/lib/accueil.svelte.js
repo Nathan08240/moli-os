@@ -16,7 +16,8 @@ export const BLOCKS = accueilCards().map(({ id, wide, tiny, first }) => ({ id, .
 
 /** A block's place and size: one of [`BLOCKS`], or one of the house's own
  *  cards (`custom:<id>`, in the side column). */
-const meta = (id) => BLOCKS.find((b) => b.id === id) ?? { id };
+// The house's own cards (`custom:`) sit in the main column, with the lights.
+const meta = (id) => BLOCKS.find((b) => b.id === id) ?? { id, ...(id.startsWith('custom:') && { wide: true }) };
 
 /** The house's blocks, in its order. Without home.json `home`: every block,
  *  the house's own cards first. With it: the ones it lists, in its order
