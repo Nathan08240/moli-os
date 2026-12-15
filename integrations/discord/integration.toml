@@ -1,0 +1,25 @@
+[integration]
+id = "discord"
+name = "Discord (notifications dans un salon)"
+brands = ["Discord"]
+models = []
+# Internet, the webhook API over HTTPS: no bot, no relay, no Moli app on the phone.
+transport = "https"
+driver = "discord"
+crate = "moli-discord"
+
+[discovery]
+# A cloud service: nothing to find on the home network.
+mdns = []
+ssdp = []
+ports = [443]
+
+[needs]
+# The channel webhook's address (its token is in it), in the vault.
+secrets = ["webhook"]
+vars = []
+options = ["username", "per_minute", "per_hour"]
+
+[origin]
+reused = "aucun code repris : l'API publique des webhooks de Discord (discord.com/developers/docs/resources/webhook), sur le modèle du pilote Pushover de Moli (texte coupé, vérification au démarrage, plafond, arrêt après un refus)"
+author = "agent"

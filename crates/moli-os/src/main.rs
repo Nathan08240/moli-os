@@ -1654,6 +1654,7 @@ const KINDS: &[&str] = &[
     "presence",
     "telegram",
     "pushover",
+    "discord",
     "phones",
     "vehicles",
     "moonraker",
@@ -2054,6 +2055,8 @@ fn build_driver(
         "telegram" => configured_driver(config, moli_telegram::Telegram::new)?,
         #[cfg(feature = "pushover")]
         "pushover" => configured_driver(config, moli_pushover::Pushover::new)?,
+        #[cfg(feature = "discord")]
+        "discord" => configured_driver(config, moli_discord::Discord::new)?,
         #[cfg(feature = "kasa")]
         "kasa" => configured_driver(config, moli_kasa::Kasa::new)?,
         #[cfg(feature = "recycleapp")]

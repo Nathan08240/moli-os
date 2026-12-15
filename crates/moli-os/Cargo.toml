@@ -76,6 +76,7 @@ moli-scenes.workspace = true
 moli-heating.workspace = true
 moli-presence = { workspace = true, optional = true }
 moli-pushover = { workspace = true, optional = true }
+moli-discord = { workspace = true, optional = true }
 moli-telegram = { workspace = true, optional = true }
 moli-phones.workspace = true
 moli-vehicles.workspace = true
@@ -110,6 +111,7 @@ toutes-les-briques = [
     "bambu",
     "cast",
     "dirigera",
+    "discord",
     "ecojoko",
     "enedis",
     "engie",
@@ -160,6 +162,7 @@ appletv = ["dep:moli-appletv"]
 bambu = ["dep:moli-bambu"]
 cast = ["dep:moli-cast"]
 dirigera = ["dep:moli-dirigera"]
+discord = ["dep:moli-discord"]
 enedis = ["dep:moli-enedis"]
 engie = ["dep:moli-engie"]
 esphome = ["dep:moli-esphome"]
