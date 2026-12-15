@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { home, hub, value, isOn } from '../lib/home.svelte.js';
+  import { home, hub, value, isOn, toggle, nameOf } from '../lib/home.svelte.js';
   import { energy, useEnergy, euros, kwh } from '../lib/energy-live.svelte.js';
   import { todayByHour } from '../lib/energy-advice.js';
   import { lateHouse, lastDay, vsUsual, usualFrac, hoursOf } from '../lib/energy-late.js';
@@ -187,7 +187,13 @@
           {/snippet}
         </House3D>
       {/each}
-      <span class="lit">{lights.length ? (lit ? `${lit} allumée${lit > 1 ? 's' : ''}` : 'Tout est éteint') : ''}</span>
+      {#if lights.length}
+        <div class="lamps" style:grid-template-columns="repeat({lights.length}, 1fr)">
+          {#each lights as l (l.id)}
+            <button type="button" class:on={[l.id, ...(l.also ?? [])].some((i) => isOn(i))} onclick={() => toggle(l.id, l.name)}>{l.name ?? nameOf(l.id)}</button>
+          {/each}
+        </div>
+      {/if}
     </section>
 
     <aside class="side">
@@ -366,12 +372,28 @@
   .house :global(.house3d .loading) {
     display: none;
   }
-  .lit {
+  .lamps {
     position: absolute;
-    left: 18px;
+    left: 14px;
+    right: 14px;
     bottom: 14px;
+    display: grid;
+    grid-gap: 10px;
+  }
+  .lamps button {
+    min-height: 60px;
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.06);
     color: var(--muted);
-    font-size: 18px;
+    font: inherit;
+    font-size: 19px;
+  }
+  .lamps button.on {
+    background: var(--warm);
+    color: #1b1b1f;
+    font-weight: 600;
   }
   .dot {
     display: block;
