@@ -496,7 +496,7 @@ impl Android {
                 ),
                 moli_i18n::tr!("pilotes.androidtv.adb_ne_suit_pas"),
             ),
-            adb::Action::Link(_) => (
+            adb::Action::Link(_) | adb::Action::LinkIn(..) => (
                 moli_i18n::tr!("pilotes.androidtv.lien_refuse"),
                 moli_i18n::tr!("pilotes.androidtv.adb_ne_suit_pas"),
             ),
@@ -549,7 +549,18 @@ impl Android {
             Some(package) => Some(adb::Action::App(package)),
             // A link ADB can pass on: opened by whichever app takes it (a TV
             // without the remote's service opens `nuvio://…` this way).
-            None => adb::valid_link(&target).then(|| adb::Action::Link(target.clone())),
+            None => adb::valid_link(&target).then(|| {
+                // `nuvio://…` goes to the app the house calls « Nuvio » when it is installed.
+                let scheme = target.split("://").next().unwrap_or_default().to_lowercase();
+                match self
+                    .apps
+                    .iter()
+                    .find(|p| name_of(p, &self.app_names).to_lowercase() == scheme)
+                {
+                    Some(package) => adb::Action::LinkIn(target.clone(), package.clone()),
+                    None => adb::Action::Link(target.clone()),
+                }
+            }),
         };
         if let Some(action) = action
             && let Some(orders) = self.adb.as_ref().filter(|a| a.up).map(|a| a.orders.clone())
@@ -1236,11 +1247,31 @@ async fn open_order<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     let result = match &order.action {
         adb::Action::App(package) => open_app(tv, &order, package).await,
         adb::Action::Link(link) => open_link(tv, link).await,
+        adb::Action::LinkIn(link, package) => open_link_in(tv, link, package).await,
         adb::Action::Volume(percent) => set_volume(tv, &order, *percent).await,
         adb::Action::Bluetooth(on) => tv.shell(adb::bluetooth(*on)).await.map(|_| ()),
         adb::Action::Sleep => tv.shell("input keyevent 223").await.map(|_| ()),
     };
     let _ = order.answer.send(result);
+}
+
+/// Opens a link in one app (`am start -d … <package>`): the app already
+/// running gets it too, which an open intent without a package does not
+/// always reach.
+async fn open_link_in<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    tv: &mut adb::Adb<S>,
+    link: &str,
+    package: &str,
+) -> anyhow::Result<()> {
+    let Some(open) = adb::view_in(link, package) else {
+        bail!(moli_i18n::tr!("pilotes.androidtv.lien_invalide"));
+    };
+    let out = tv.shell(&open).await?;
+    if adb::launched(&out) {
+        Ok(())
+    } else {
+        bail!(moli_i18n::tr!("pilotes.androidtv.lien_refuse"))
+    }
 }
 
 /// Opens a link with `am start -d`: Android picks the app that takes it.

@@ -467,6 +467,9 @@ pub enum Action {
     App(String),
     /// Open a link in whichever app takes it (`nuvio://…`, `https://…`).
     Link(String),
+    /// Open a link in one given app (`nuvio://…` in Nuvio): the intent reaches
+    /// that app even when it is already running.
+    LinkIn(String, String),
     /// The media volume, in % of the TV's range.
     Volume(u8),
     /// Bluetooth on or off (off then on reconnects a speaker that dropped).
@@ -754,6 +757,13 @@ pub fn valid_link(link: &str) -> bool {
 #[must_use]
 pub fn view(link: &str) -> Option<String> {
     valid_link(link).then(|| format!("am start -a android.intent.action.VIEW -d '{link}'"))
+}
+
+/// The shell command that opens a link in a given app.
+#[must_use]
+pub fn view_in(link: &str, package: &str) -> Option<String> {
+    (valid_link(link) && valid_package(package))
+        .then(|| format!("am start -a android.intent.action.VIEW -d '{link}' {package}"))
 }
 
 /// The volume and its range in `cmd media_session volume --get`'s answer
