@@ -67,6 +67,11 @@
   };
   const range = (pts) => (pts && pts.length ? `${num(Math.min(...pts.map((p) => p[1])))} – ${num(Math.max(...pts.map((p) => p[1])))}` : '');
 
+  // The rooms come with home.json, after the page: read when they are there.
+  $effect(() => {
+    if (rooms.length) loadSpark();
+  });
+
   onMount(() => {
     const stop = useEnergy();
     fetch('/api/plan')
@@ -79,7 +84,6 @@
         .then((s) => (series = s))
         .catch(() => {});
     hours();
-    loadSpark();
     const slow = setInterval(() => {
       hours();
       loadSpark();
@@ -351,10 +355,16 @@
     min-height: 0;
     overflow: hidden;
   }
-  .house :global(canvas),
-  .house :global(svg) {
-    max-width: 100%;
-    max-height: 100%;
+  .house :global(.house3d) {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .house :global(.house3d .reset),
+  .house :global(.house3d .loading) {
+    display: none;
   }
   .lit {
     position: absolute;
