@@ -5,7 +5,7 @@ use super::{Cluster, Report};
 use matter_controller::{AttributePath, ReadPath, Value as Tlv};
 use moli_core::{Access, Kind, PointSpec, Semantic, Unit, Value};
 
-const POWER_SOURCE: u32 = 0x2f;
+pub(crate) const POWER_SOURCE: u32 = 0x2f;
 const BAT_PERCENT_REMAINING: u32 = 0x0c;
 pub(crate) const CLUSTERS: &[u32] = &[POWER_SOURCE];
 pub(crate) const DISCOVERY: &[(u32, u32)] = &[];
@@ -41,8 +41,14 @@ impl Power {
         }]
     }
 
-    pub(crate) fn paths(&self, ep: u16) -> Vec<ReadPath> {
-        vec![ReadPath::concrete(ep, POWER_SOURCE, BAT_PERCENT_REMAINING)]
+    /// Always the endpoint the cluster was found on, which may be the root one
+    /// rather than the device's own.
+    pub(crate) fn paths(&self, _device_ep: u16) -> Vec<ReadPath> {
+        vec![ReadPath::concrete(
+            self.endpoint,
+            POWER_SOURCE,
+            BAT_PERCENT_REMAINING,
+        )]
     }
 
     pub(crate) fn update(
@@ -104,6 +110,33 @@ mod tests {
         // Wired source, or another endpoint: nothing.
         assert!(Power::discover(1, &report(&[0, 1, 0x0b])).is_none());
         assert!(Power::discover(2, &report(&[0x0c])).is_none());
+    }
+
+    #[test]
+    fn a_root_endpoint_battery_is_read_on_the_root_endpoint() {
+        let root: Vec<_> = report(&[0x0c])
+            .into_iter()
+            .map(|(mut p, v)| {
+                p.endpoint = 0;
+                (p, v)
+            })
+            .collect();
+        let mut p = Power::discover(0, &root).unwrap();
+        // Whatever the device endpoint, the path stays on the source endpoint.
+        assert_eq!(p.paths(1), vec![ReadPath::concrete(0, POWER_SOURCE, 0x0c)]);
+        let root_path = AttributePath {
+            endpoint: 0,
+            cluster: POWER_SOURCE,
+            attribute: 0x0c,
+        };
+        assert_eq!(
+            p.update(root_path, &Tlv::Uint(100)),
+            vec![("battery", Value::Float(50.0))]
+        );
+        assert!(
+            p.update(path(POWER_SOURCE, 0x0c), &Tlv::Uint(100))
+                .is_empty()
+        );
     }
 
     #[test]

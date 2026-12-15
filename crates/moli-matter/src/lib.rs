@@ -276,6 +276,17 @@ fn endpoints(report: &[(AttributePath, Tlv)]) -> BTreeMap<u16, Endpoint> {
             },
         );
     }
+    // A battery lives on the root endpoint: expose it on the node's first device.
+    if let Some(first) = found.values_mut().next() {
+        first.extra.adopt_power(0, report);
+        first.extra_keys = first
+            .extra
+            .points()
+            .iter()
+            .map(|p| p.key.to_string())
+            .collect();
+        first.discovered_extra = first.extra.clone();
+    }
     found
 }
 fn endpoint_label(report: &[(AttributePath, Tlv)], endpoint: u16) -> Option<String> {
@@ -761,9 +772,15 @@ impl Matter {
                     },
                     Update::Online(node,online) => for (id,(n,_,meta)) in &mut devices { if *n == node { meta.set_connection(online); ctx.set_availability(id,meta.online()); } },
                     Update::State(node,path,value) => {
-                        let id = ctx.device_id(&native(node,path.endpoint));
+                        // Root endpoint (battery): the node's first device carries it.
+                        let endpoint = if path.endpoint == 0 && path.cluster == 0x2f {
+                            devices.values().filter(|(n,_,_)| *n == node).map(|(_,ep,_)| *ep).min().unwrap_or(0)
+                        } else { path.endpoint };
+                        let id = ctx.device_id(&native(node,endpoint));
                         if let Some((_,_,meta)) = devices.get_mut(&id) {
-                            if meta.bridged && path.cluster == 0x39 && path.attribute == 0x11 {
+                            if path.endpoint == 0 {
+                                for (key,value) in meta.extra.update(path,&value) { ctx.set_state(&id,key,value); }
+                            } else if meta.bridged && path.cluster == 0x39 && path.attribute == 0x11 {
                                 meta.set_reachable(&value);
                                 ctx.set_availability(&id,meta.online());
                             } else if meta.clusters.contains(&path.cluster) || meta.family_clusters.contains(&path.cluster) {
@@ -1471,6 +1488,52 @@ mod tests {
         // Past the bound the metadata read cannot be complete: refuse the cycle
         // instead of subscribing on a partial report.
         assert!(features::discovery_paths(&report).is_none());
+    }
+
+    #[test]
+    fn root_endpoint_battery_lands_on_the_first_device() {
+        let types = |id| Tlv::Array(vec![Tlv::Structure(vec![(Tag::Context(0), Tlv::Uint(id))])]);
+        let mut report = vec![
+            (path(0, 0x1d, 1), Tlv::Array(vec![Tlv::Uint(0x2f)])),
+            (path(1, 0x1d, 0), types(0x302)),
+            (path(1, 0x1d, 1), Tlv::Array(vec![Tlv::Uint(0x402)])),
+            (path(2, 0x1d, 0), types(0x307)),
+            (path(2, 0x1d, 1), Tlv::Array(vec![Tlv::Uint(0x405)])),
+        ];
+        let globals = |ep: u16, c: u32, attrs: &[u64]| {
+            vec![
+                (path(ep, c, 0xfffc), Tlv::Uint(2)),
+                (path(ep, c, 0xfffd), Tlv::Uint(2)),
+                (
+                    path(ep, c, 0xfffb),
+                    Tlv::Array(attrs.iter().copied().map(Tlv::Uint).collect()),
+                ),
+                (path(ep, c, 0xfff9), Tlv::Array(vec![])),
+            ]
+        };
+        // Without the root attribute list, nothing changes.
+        let before = endpoints(&report);
+        assert_eq!(before.len(), 2);
+        assert!(before.values().all(|e| e.extra_keys.is_empty()));
+        // Discovery reads the root PowerSource.
+        let wanted = features::discovery_paths(&report).unwrap();
+        assert!(wanted.iter().any(|p| p.endpoint == Some(0)
+            && p.cluster == Some(0x2f)
+            && p.attribute == Some(0xfffb)));
+        report.extend(globals(0, 0x2f, &[0x0c]));
+        let found = endpoints(&report);
+        assert!(found[&1].extra_keys.contains("battery"));
+        assert!(found[&2].extra_keys.is_empty());
+        assert_eq!(
+            found[&1].extra.paths(1),
+            vec![ReadPath::concrete(0, 0x2f, 0x0c)]
+        );
+        assert!(subscription_paths(&report, &found).contains(&ReadPath::concrete(0, 0x2f, 0x0c)));
+        let mut first = found[&1].clone();
+        assert_eq!(
+            first.state_updates(path(0, 0x2f, 0x0c), &Tlv::Uint(180)),
+            vec![("battery", Value::Float(90.0))]
+        );
     }
 
     #[test]

@@ -102,6 +102,12 @@ impl Expanded {
             power: power::Power::discover(endpoint, report),
         }
     }
+    /// Battery read on another endpoint (the root one) of the same node.
+    pub(crate) fn adopt_power(&mut self, source: u16, report: &Report) {
+        if self.power.is_none() {
+            self.power = power::Power::discover(source, report);
+        }
+    }
     pub(crate) fn points(&self) -> Vec<moli_core::PointSpec> {
         [
             self.lighting.as_ref().map(lighting::Lighting::points),
@@ -250,6 +256,19 @@ pub(crate) fn discovery_paths(report: &Report) -> Option<Vec<matter_controller::
     let mut paths = BTreeSet::new();
     let mut endpoints = BTreeSet::new();
     for (path, value) in report {
+        // The root endpoint only matters for its battery (PowerSource).
+        if path.endpoint == 0
+            && path.cluster == 0x1d
+            && path.attribute == 1
+            && let Tlv::Array(servers) = value
+            && servers.len() <= 128
+            && servers.contains(&Tlv::Uint(u64::from(power::POWER_SOURCE)))
+        {
+            for attr in [0xfff9, 0xfffb, 0xfffc, 0xfffd] {
+                paths.insert((0, power::POWER_SOURCE, attr));
+            }
+            continue;
+        }
         if path.endpoint == 0
             || path.endpoint == u16::MAX
             || path.cluster != 0x1d
