@@ -392,6 +392,24 @@ impl Android {
         }))
     }
 
+    /// The screen on or off through the remote. Off is SLEEP (never a toggle);
+    /// on is POWER, a toggle, so only sent when the remote says the screen is
+    /// off. `None`: the remote is down.
+    pub fn set_power(&self, on: bool) -> Option<anyhow::Result<()>> {
+        match (on, self.power) {
+            (true, Some(true)) | (false, Some(false)) => {
+                self.remote.as_ref().filter(|s| s.up).map(|_| Ok(()))
+            }
+            (true, Some(false)) => self.press(26),
+            (true, None) => self
+                .remote
+                .as_ref()
+                .filter(|s| s.up)
+                .map(|_| Err(anyhow::anyhow!("screen state unknown, POWER would toggle"))),
+            (false, _) => self.press(223),
+        }
+    }
+
     /// Holds an Android key code down (`None` lets it go): through the
     /// remote, which must be up. A key already held is let go first; one
     /// held too long is let go anyway ([`HOLD_MAX`]).

@@ -81,6 +81,10 @@ pub struct Config {
     /// package. The app opens by that name too.
     #[serde(default)]
     pub app_names: std::collections::BTreeMap<String, String>,
+    /// The box's MAC address: Wake-on-LAN when it is switched on from Moli
+    /// while its remote is down.
+    #[serde(default)]
+    pub mac: Option<String>,
 }
 
 #[derive(Debug)]
@@ -209,13 +213,13 @@ fn device(ctx: &DriverCtx, id: &DeviceId, overlay: bool, adb: bool) -> Device {
         native_room: None,
         members: Vec::new(),
         points: vec![
-            // Read: what the Android remote says of the screen. Nothing
-            // switches it on or off (no Wake-on-LAN either).
+            // What the Android remote says of the screen; written: SLEEP, or
+            // POWER on a screen known off (Wake-on-LAN first if `mac` is set).
             spec(
                 "power",
                 &moli_i18n::tr!("pilotes.androidtv.allumee"),
                 Kind::Binary,
-                false,
+                true,
                 Semantic::OnOff,
             ),
             // Written: opens that app (Android package, link or known app).
@@ -424,6 +428,24 @@ fn order(command: CommandRequest, android: &mut Android, config: &Config) {
             }
             _ => {}
         }
+    }
+    if let ("power", Value::Bool(on)) = (&*command.key, &command.value) {
+        match android.set_power(*on) {
+            Some(result) => command.reply(result.map_err(|e| format!("{e:#}"))),
+            // Remote down: asleep or off the network. Wake-on-LAN brings the
+            // remote back; the order is not replayed (send it again after).
+            None => match (*on, config.mac.clone()) {
+                (true, Some(mac)) => {
+                    let host = config.host.clone();
+                    tokio::spawn(async move {
+                        let result = moli_net::wol::wake(&mac, Some(&host)).await;
+                        command.reply(result.map_err(|e| format!("{e:#}")));
+                    });
+                }
+                _ => command.reply(Err(moli_i18n::tr!("pilotes.androidtv.pas_de_telecommande"))),
+            },
+        }
+        return;
     }
     if let ("notify", Value::Text(text)) = (&*command.key, &command.value)
         && config.overlay
