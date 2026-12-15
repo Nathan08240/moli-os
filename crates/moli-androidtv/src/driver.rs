@@ -363,6 +363,22 @@ fn device(ctx: &DriverCtx, id: &DeviceId, overlay: bool, adb: bool) -> Device {
             true,
             Semantic::Other,
         ));
+        // Read: a Bluetooth speaker connected (Bluetooth on is not enough),
+        // and whether ADB answers at all (allowed, the TV reachable).
+        device.points.push(spec(
+            "bluetooth_audio",
+            &moli_i18n::tr!("pilotes.androidtv.enceinte_bluetooth"),
+            Kind::Binary,
+            false,
+            Semantic::Other,
+        ));
+        device.points.push(spec(
+            "adb",
+            &moli_i18n::tr!("pilotes.androidtv.pilotage_adb"),
+            Kind::Binary,
+            false,
+            Semantic::Other,
+        ));
     }
     device
 }
@@ -477,6 +493,8 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
     ctx.ready();
     // The levels last published: told again only when they change.
     let mut levels = None;
+    // The speaker and ADB last published, the same way.
+    let mut links = None;
     let mut tick = tokio::time::interval(POLL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -494,6 +512,7 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
                     ctx.set_state(&id, "volume", volume.map_or(Value::Null, |v| Value::Int(v.into())));
                     ctx.set_state(&id, "bluetooth", bluetooth.map_or(Value::Null, Value::Bool));
                 }
+                publish_links(ctx, &id, &android, config.adb, &mut links);
             }
             () = until(android.due()) => android.settle(),
             _ = tick.tick() => {
@@ -504,9 +523,31 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
                 if android.can_launch() {
                     ctx.set_state(&id, "power", Value::Bool(android.says_on()));
                 }
+                publish_links(ctx, &id, &android, config.adb, &mut links);
             }
         }
     }
+}
+
+/// The Bluetooth speaker and ADB's link, told when they change (ADB only).
+fn publish_links(
+    ctx: &DriverCtx,
+    id: &DeviceId,
+    android: &Android,
+    adb: bool,
+    last: &mut Option<(Option<bool>, bool)>,
+) {
+    let now = (android.speaker(), android.adb_up());
+    if !adb || *last == Some(now) {
+        return;
+    }
+    *last = Some(now);
+    ctx.set_state(
+        id,
+        "bluetooth_audio",
+        now.0.map_or(Value::Null, Value::Bool),
+    );
+    ctx.set_state(id, "adb", Value::Bool(now.1));
 }
 
 #[cfg(test)]

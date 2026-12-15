@@ -620,6 +620,8 @@
   "pilotes.androidtv.tele": "Android TV",
   "pilotes.androidtv.volume": "Volume",
   "pilotes.androidtv.bluetooth": "Bluetooth",
+  "pilotes.androidtv.enceinte_bluetooth": "Enceinte Bluetooth connectée",
+  "pilotes.androidtv.pilotage_adb": "Pilotage ADB",
   "pilotes.androidtv.adb_absent": "ADB n'est pas connecté : le volume et le Bluetooth passent par lui",
   "pilotes.androidtv.adb_ordre_non_suivi": "ADB ne suit pas, l'ordre n'a pas été donné",
   "pilotes.androidtv.lien_invalide": "lien refusé : un schéma, « :// », puis ni espace ni guillemet",

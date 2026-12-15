@@ -46,6 +46,8 @@ const ADB_POLL: Duration = Duration::from_secs(3);
 /// The installed apps are read at each connection, then this often (a newly
 /// installed app gets a button without a restart of Moli).
 const APPS_POLLS: u32 = 40;
+/// Whether a Bluetooth speaker is connected, read every this many polls.
+const SPEAKER_POLLS: u32 = 5;
 /// The TV asked whether to allow Moli and no one said yes for good (« Always
 /// allow »): not asked again before this, a question that keeps coming back
 /// on the screen is a nuisance. Meanwhile the key is only tried, which shows
@@ -86,6 +88,8 @@ pub enum AdbNews {
     Apps(Vec<String>),
     /// The media volume (%) and Bluetooth, each when the TV says it.
     Levels(Option<u8>, Option<bool>),
+    /// A Bluetooth speaker connected (the sound goes to it), when told.
+    Speaker(Option<bool>),
     Lost,
 }
 
@@ -198,6 +202,8 @@ pub struct Android {
     apps: Vec<String>,
     /// The media volume (%) and Bluetooth, as ADB last said.
     levels: (Option<u8>, Option<bool>),
+    /// A Bluetooth speaker connected, as ADB last said.
+    speaker: Option<bool>,
     /// Packages (or names) the house does not want in the `apps` point.
     hidden_apps: Vec<String>,
     /// The names the house gives some apps (package, name), instead of the
@@ -350,6 +356,7 @@ impl Android {
                 adb_playing: None,
                 apps: Vec::new(),
                 levels: (None, None),
+                speaker: None,
                 hidden_apps: hidden_apps.to_vec(),
                 app_names: Vec::new(),
                 shown: None,
@@ -446,6 +453,16 @@ impl Android {
     /// The media volume (%) and Bluetooth, as ADB last said.
     pub fn levels(&self) -> (Option<u8>, Option<bool>) {
         self.levels
+    }
+
+    /// A Bluetooth speaker connected, as ADB last said.
+    pub fn speaker(&self) -> Option<bool> {
+        self.speaker
+    }
+
+    /// ADB answers (Moli was allowed and the TV is reachable).
+    pub fn adb_up(&self) -> bool {
+        self.adb.as_ref().is_some_and(|a| a.up)
     }
 
     /// Opens a package (or a link, or sets a level) through the ADB
@@ -888,10 +905,12 @@ impl Android {
                         self.publish_apps(ctx, id);
                     }
                     AdbNews::Levels(volume, bluetooth) => self.levels = (volume, bluetooth),
+                    AdbNews::Speaker(connected) => self.speaker = connected,
                     AdbNews::Lost => {
                         adb.up = false;
                         self.adb_playing = None;
                         self.levels = (None, None);
+                        self.speaker = None;
                         self.publish(ctx, id);
                     }
                 }
@@ -1164,6 +1183,10 @@ async fn adb_session(
             let out = tv.shell(adb::LEVELS).await?;
             let (volume, bluetooth) = adb::levels(&out);
             up.send(Up::Adb(AdbNews::Levels(volume, bluetooth))).await?;
+            if polls % SPEAKER_POLLS == 0 {
+                let out = tv.shell(adb::A2DP).await?;
+                up.send(Up::Adb(AdbNews::Speaker(adb::a2dp(&out)))).await?;
+            }
         }
         polls += 1;
         if polls == 1 || polls % APPS_POLLS == 0 {
@@ -1326,6 +1349,7 @@ mod tests {
             adb_playing: None,
             apps: Vec::new(),
             levels: (None, None),
+            speaker: None,
             hidden_apps: Vec::new(),
             app_names: Vec::new(),
             shown: None,
