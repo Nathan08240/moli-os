@@ -737,7 +737,10 @@ impl Matter {
                                 result = execute_plan(&node,*ep,plan,deadline) => result,
                             }
                         } else { Err(OrderError::Refused(failure().to_string())) }
-                    } else { Err(OrderError::Refused(failure().to_string())) };
+                    } else {
+                        // Not discovered yet (just after a start): nothing was sent, retry later.
+                        Err(OrderError::Failed(failure().to_string()))
+                    };
                     match result {
                         Ok(()) => command.reply(Ok(())),
                         Err(OrderError::OutcomeUnknown) => command.reply_outcome_unknown(),
