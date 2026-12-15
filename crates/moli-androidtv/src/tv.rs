@@ -500,7 +500,7 @@ impl Android {
                 moli_i18n::tr!("pilotes.androidtv.lien_refuse"),
                 moli_i18n::tr!("pilotes.androidtv.adb_ne_suit_pas"),
             ),
-            adb::Action::Volume(_) | adb::Action::Bluetooth(_) => {
+            adb::Action::Volume(_) | adb::Action::Bluetooth(_) | adb::Action::Sleep => {
                 let lost = moli_i18n::tr!("pilotes.androidtv.adb_ordre_non_suivi");
                 (lost.clone(), lost)
             }
@@ -1238,6 +1238,7 @@ async fn open_order<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         adb::Action::Link(link) => open_link(tv, link).await,
         adb::Action::Volume(percent) => set_volume(tv, &order, *percent).await,
         adb::Action::Bluetooth(on) => tv.shell(adb::bluetooth(*on)).await.map(|_| ()),
+        adb::Action::Sleep => tv.shell("input keyevent 223").await.map(|_| ()),
     };
     let _ = order.answer.send(result);
 }

@@ -471,6 +471,8 @@ pub enum Action {
     Volume(u8),
     /// Bluetooth on or off (off then on reconnects a speaker that dropped).
     Bluetooth(bool),
+    /// Puts the TV to sleep (`KEYCODE_SLEEP`, never a toggle).
+    Sleep,
 }
 
 /// An order on the ADB connection, and who waits for the answer.

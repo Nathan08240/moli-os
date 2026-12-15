@@ -429,6 +429,13 @@ fn order(command: CommandRequest, android: &mut Android, config: &Config) {
             _ => {}
         }
     }
+    if let ("power", Value::Bool(false)) = (&*command.key, &command.value)
+        && config.adb
+    {
+        // The remote protocol ignores SLEEP: ADB does what the TV obeys.
+        android.adb_order(adb::Action::Sleep, Waiting::order(command));
+        return;
+    }
     if let ("power", Value::Bool(on)) = (&*command.key, &command.value) {
         match android.set_power(*on) {
             Some(result) => command.reply(result.map_err(|e| format!("{e:#}"))),
